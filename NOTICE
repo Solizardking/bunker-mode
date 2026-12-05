@@ -1,0 +1,9 @@
+bunker-mode
+Extracted from SolanaFork (github.com/8bitsats/SolanaFork), pull request #48
+"feat(bunker-mode): 3-of-3 PQC cold-storage prototype with bunker state machine",
+commit 4896bf29747128082453a8ab44268edfd6c3144f, authored by Solizardking.
+
+Licensed under the Apache License, Version 2.0 (see LICENSE), the licence
+declared by the original workspace (license = "Apache-2.0" in Cargo.toml).
+Post-quantum cryptography comes from maintained third-party crates
+(RustCrypto ml-dsa and slh-dsa, Thomas Pornin's fn-dsa), each under its own licence.
