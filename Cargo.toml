@@ -1,9 +1,12 @@
 # Bunker Mode prototype workspace (Zolana / Clawd Chain testnet milestone 2).
-# Standalone workspace extracted from SolanaFork PR #48. See docs/BUNKER-MODE.md.
+# Standalone workspace synced from SolanaFork main b4567333 (PRs #48, #49, #51).
+# See docs/BUNKER-MODE.md.
 [workspace]
 resolver = "2"
 members = [
     "crates/bunker-pqc",
+    "crates/bunker-wire",
+    "programs/bunker-vault",
     "crates/bunker-core",
     "programs/pqc-verify-bench",
     "crates/bunker-bench",

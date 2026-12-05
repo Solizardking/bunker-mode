@@ -19,10 +19,15 @@
 //! lengths, binds a context string and maps results.
 //!
 //! `no_std` (with `alloc` from the underlying crates) so the same code can be
-//! compiled to SBF for compute measurements.
-#![cfg_attr(not(feature = "std"), no_std)]
+//! compiled to SBF for compute measurements. The `signer` feature (key
+//! generation and signing) is for tests and owner-device tools. It is not a
+//! default feature and on-chain programs do not enable it. This crate's own
+//! unit tests compile that module via `cfg(test)` and dev-dependencies, so
+//! `cargo test --workspace` exercises the schemes without turning `signer` on
+//! for the vault program.
+#![cfg_attr(not(any(feature = "std", test)), no_std)]
 
-#[cfg(feature = "signer")]
+#[cfg(any(feature = "signer", test))]
 pub mod signer;
 
 /// FIPS 204/205 context string and FN-DSA domain context used for every

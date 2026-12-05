@@ -1,35 +1,46 @@
 # bunker-mode (prototype, unaudited)
 
-A 3-of-3 post-quantum cold-storage policy with an enforced "bunker" state machine, for the Zolana / Clawd Chain testnet track (milestone 2 of the Quantum Bunker integration plan).
+A 3-of-3 post-quantum cold-storage policy with an enforced bunker state machine, an on-chain vault program, M-of-N Ed25519 attesters, and published approval receipts, for the Zolana / Clawd Chain testnet track.
 
-> **Prototype, unaudited. Local tests only; nothing here touches any network. Do not use it to hold real funds.**
+> **Prototype, unaudited. Local and LiteSVM tests only; nothing here is deployed or touches any public network. Do not use it to hold real funds.**
 
-> **Origin:** extracted from [SolanaFork PR #48](https://github.com/8bitsats/SolanaFork/pull/48) (commit `4896bf2`, `bunker-mode/` + `docs/BUNKER-MODE.md`). The original is untouched; this repo is a standalone copy that continues from there. See [NOTICE](NOTICE).
+> **Origin:** standalone copy of [`bunker-mode/`](https://github.com/8bitsats/SolanaFork/tree/b4567333444d1bf5035f9ad99db390bcf9f8073f/bunker-mode) plus [`docs/BUNKER-MODE.md`](https://github.com/8bitsats/SolanaFork/blob/b4567333444d1bf5035f9ad99db390bcf9f8073f/docs/BUNKER-MODE.md) from [SolanaFork](https://github.com/8bitsats/SolanaFork) main `b4567333`, including [PR #48](https://github.com/8bitsats/SolanaFork/pull/48), [PR #49](https://github.com/8bitsats/SolanaFork/pull/49), and [PR #51](https://github.com/8bitsats/SolanaFork/pull/51). See [NOTICE](NOTICE).
+
+## Trust model (read this first)
+
+This is **not trustless post-quantum custody.** In particular:
+
+- **N1. The on-chain program does not verify PQC.** `programs/bunker-vault` does not verify ML-DSA, FN-DSA, or SLH-DSA. Each honest attester is expected to verify those signatures off-chain before co-signing, and watchers can re-verify them later from the published receipt. A proof or test that the vault program "accepted an approval" is not a proof that a post-quantum signature was checked on-chain.
+- **N2. A colluding M-of-N attester quorum is not prevented.** If M distinct registered attesters co-sign `SubmitApproved` and the receipt bindings match, the program applies the action even when the published signatures would fail verification. The receipt makes that forgery **detectable and attributable**, not impossible. Detection is not prevention: nothing automatic freezes the approval path when a watcher flags a receipt.
+- **Against a quantum adversary this still fails.** Attesters, the operator, and the fee payer are all classical Ed25519 keys. An adversary who can forge Ed25519 can impersonate a quorum. Multi-attester and published signatures raise the **classical** compromise bar (a single compromised attester key can no longer act alone when M ≥ 2) and make abuse auditable. They provide **no post-quantum protection**.
+- **FN-DSA-512 is pre-standard.** Signing and verification use Thomas Pornin's `fn-dsa` / `fn-dsa-vrfy` 0.4.0 (a draft FN-DSA / Falcon implementation), not a finished NIST standard. ML-DSA-65 is RustCrypto `ml-dsa` 0.1.2 (FIPS 204). SLH-DSA-SHA2-128s is RustCrypto `slh-dsa` 0.2.0 (FIPS 205). No cryptography here is hand-rolled.
+- Unmodified verifiers overflow the 4 KiB SBF stack and fail in LiteSVM, which is why verification is off-chain. The formal-verification targets in [`ARISTOTLE.md`](ARISTOTLE.md) include N1 and N2 as explicit non-claims (the file is a specification, not a proof).
+
+Design, measurements, layouts, costs, and remaining gaps: [`docs/BUNKER-MODE.md`](docs/BUNKER-MODE.md).
 
 ## What it is
 
-- **`crates/bunker-pqc`**: verifies ML-DSA-65 (RustCrypto `ml-dsa` 0.1.2), FN-DSA-512 / Falcon (`fn-dsa` 0.4.0, pre-standard) and SLH-DSA-SHA2-128s (RustCrypto `slh-dsa` 0.2.0). No hand-rolled crypto.
-- **`crates/bunker-core`** (`no_std`): a 3-of-3 quorum where each slot uses a different scheme, plus the signed-intent format (chain, vault, epoch, nonce, expiry, action). The state machine covers engage, a timelocked disengage, and timelocked, vetoable recovery, with SHA-256 commitments.
+- **`crates/bunker-pqc`**: verifies ML-DSA-65, FN-DSA-512 (pre-standard), and SLH-DSA-SHA2-128s. Length checks, context binding and error mapping only; all cryptography comes from maintained crates.
+- **`crates/bunker-core`** (`no_std`): a 3-of-3 quorum where each slot uses a different scheme, the signed-intent format, the bunker / timelocked-disengage / timelocked-recovery state machine, and `onchain` helpers (including `watcher_verify`).
+- **`crates/bunker-wire`**: shared byte formats (intent and policy preimages, instructions, vault and receipt layouts).
+- **`programs/bunker-vault`**: on-chain vault. It enforces the state machine, timelocks, counter, expiry and hash bindings. It requires M-of-N Ed25519 attesters to co-sign every 3-of-3 approval, and it publishes the full PQC public keys and signatures in a receipt PDA. It does **not** verify PQC itself.
 - **`programs/pqc-verify-bench`** and **`crates/bunker-bench`**: SBF and LiteSVM measurements, written to [`MEASUREMENTS.md`](MEASUREMENTS.md). Measurement only; not a vault.
-- **[`docs/BUNKER-MODE.md`](docs/BUNKER-MODE.md)**: architecture, scheme choices, sizes, compute and tx-size findings, gaps, next milestones.
-
-## Key finding
-
-Three signatures total 11,831 B (plus 2,881 B of public keys), far over packet limits, and the unmodified verifiers exceed SBF's 4 KiB stack frames and fail in LiteSVM. So this milestone verifies **off-chain** in `bunker-core` and keeps commitments plus the state machine on chain. That is **not trustless custody**: the record submitter is trusted. Next steps: a native, account-aware builtin on Clawd's Agave, or stack-safe FN-DSA in SBF.
 
 ## Build, test, run
 
 ```sh
-cargo test --workspace --release                                       # 16 vault tests + 4 scheme tests
-cargo-build-sbf --manifest-path programs/pqc-verify-bench/Cargo.toml   # needs Solana/Agave platform tools; shows the frame-size errors
+cargo test --workspace --release --locked   # 18 model + 4 scheme + 2 wire + 14 LiteSVM tests
+# LiteSVM vault tests need cargo-build-sbf 4.4.0 and platform-tools v1.57
+# (CI installs them; locally: cargo install cargo-build-sbf --version 4.4.0 --locked)
+cargo-build-sbf --manifest-path programs/pqc-verify-bench/Cargo.toml   # shows the frame-size errors
 cargo run -p bunker-bench --release                                    # sizes, timings, staging math, LiteSVM results
 ```
 
-`Cargo.lock` is committed to pin the exact crypto crate versions. Test keys are generated at runtime and never written to disk. Never commit key material.
+`Cargo.lock` is committed to pin the exact crypto crate versions. Test keys are generated at runtime and never written to disk. Never commit key material, `target/`, `.so` files, or program keypairs.
 
 ## Dependencies
 
-All dependencies are published crates pinned in `Cargo.toml` / `Cargo.lock`; there is no dependency on the SolanaFork tree. The SBF build uses the Solana/Agave platform tools installed locally.
+All dependencies are published crates pinned in `Cargo.toml` / `Cargo.lock`; there is no dependency on the SolanaFork tree. The SBF build uses the Solana/Agave platform tools installed locally (or by CI).
 
 ## Licence
 

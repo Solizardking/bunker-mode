@@ -46,6 +46,7 @@ fn fx() -> Fx {
         chain_id: CHAIN,
         vault_id: VAULT,
         operator: OPERATOR,
+        attesters: AttesterSet::new(2, &[[5u8; 32], [6u8; 32], [7u8; 32]]).unwrap(),
         primary: primary.policy(),
         recovery: recovery.policy(),
         disengage_delay: DISENGAGE_DELAY,
@@ -407,5 +408,25 @@ fn intent_encoding_binds_every_field() {
     ];
     for v in variants {
         assert_ne!(v.signing_bytes(), base.signing_bytes());
+    }
+}
+
+#[test]
+fn attester_set_rotation_needs_valid_set() {
+    let mut f = fx();
+    let bad = AttesterSet { threshold: 3, count: 2, keys: [[1; 32], [2; 32], [0; 32], [0; 32], [0; 32]] };
+    assert_eq!(signed(&mut f, Action::SetAttesters { set: bad }, T0), Err(BunkerError::BadAttesterSet));
+    engage(&mut f);
+    let good = AttesterSet::new(3, &[[1; 32], [2; 32], [3; 32], [4; 32]]).unwrap();
+    signed(&mut f, Action::SetAttesters { set: good }, T0).unwrap();
+    assert_eq!(f.vault.attesters(), &good);
+}
+
+#[test]
+fn wire_sizes_match_pqc_crates() {
+    for (i, s) in SLOT_SCHEMES.iter().enumerate() {
+        assert_eq!(bunker_wire::PK_LENS[i], s.pk_len());
+        assert_eq!(bunker_wire::SIG_LENS[i], s.sig_len());
+        assert_eq!(bunker_wire::SLOT_SCHEME_IDS[i], *s as u8);
     }
 }
