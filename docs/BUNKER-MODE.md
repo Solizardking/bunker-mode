@@ -1,8 +1,8 @@
 # Bunker Mode: 3-of-3 PQC cold storage (prototype)
 
-Status: **prototype, unaudited, not deployed.** Built on December 4, 2026 as the first code for milestone 2 ("Clawd testnet account prototype") of [`QUANTUM-BUNKER-INTEGRATION.md`](QUANTUM-BUNKER-INTEGRATION.md). Nothing here has been independently reviewed, run against Clawd Chain, or touched any public network. It does not make any account, vault or chain quantum-resistant on its own, and it is not a claim to be first.
+Status: **prototype, unaudited, not deployed.** Built on December 4, 2026 (off-chain model, then the on-chain vault program, then M-of-N attesters and published approval receipts, all the same day) as the first code for milestone 2 ("Clawd testnet account prototype") of [QUANTUM-BUNKER-INTEGRATION.md](https://github.com/8bitsats/SolanaFork/blob/b4567333444d1bf5035f9ad99db390bcf9f8073f/docs/QUANTUM-BUNKER-INTEGRATION.md) in SolanaFork. Nothing here has been independently reviewed, run against Clawd Chain, or touched any public network. It does not make any account, vault or chain quantum-resistant on its own, and it is not a claim to be first.
 
-Code: this repository (originally the `bunker-mode/` directory of SolanaFork PR #48). Raw numbers: [`MEASUREMENTS.md`](../MEASUREMENTS.md).
+Code: this repository (the `bunker-mode/` workspace of SolanaFork, synced to main `b4567333`). Raw numbers: [`MEASUREMENTS.md`](../MEASUREMENTS.md).
 
 ## What was built
 
@@ -10,6 +10,8 @@ Code: this repository (originally the `bunker-mode/` directory of SolanaFork PR 
 | --- | --- |
 | `crates/bunker-pqc` | Scheme-tagged verify for ML-DSA-65, FN-DSA-512 (Falcon) and SLH-DSA-SHA2-128s. Length checks, context binding and error mapping only; all cryptography comes from maintained crates. `no_std`. Feature `signer` adds runtime keygen and signing for tests and tools. |
 | `crates/bunker-core` | Deterministic vault model: policy (3 slots, one scheme each), signed-intent encoding, 3-of-3 quorum check, bunker state machine, timelocked disengage, timelocked recovery, SHA-256 commitments. `no_std`, so the same transition code can later run inside a program or native builtin. 16 behaviour tests. |
+| `crates/bunker-wire` | Shared byte formats, with no dependencies and `no_std`: the signed-intent and policy preimages, the vault program's instruction data and its account layout. Both `bunker-core` and the program use it, so they can't drift apart. |
+| `programs/bunker-vault` | **The on-chain vault program.** It enforces the state machine, timelocks, counter, expiry and hash bindings. It requires M-of-N Ed25519 attesters to co-sign every 3-of-3 approval, and it publishes the full PQC public keys and signatures for each approval in an on-chain receipt. It does **not** verify PQC itself; see [On-chain vault program](#on-chain-vault-program) and [Trust model](#trust-model). 14 LiteSVM tests. |
 | `programs/pqc-verify-bench` | Measurement-only SBF program. It verifies one witness from account data. It is not a vault and holds no funds. |
 | `crates/bunker-bench` | Host harness. It runs the SBF program in LiteSVM (local only) and prints sizes, host timings, staging math and in-VM results. |
 
@@ -44,7 +46,7 @@ The 3-of-3 signatures alone are 9.6× a legacy/v0 packet (1,232 B) and 2.9× a v
 
 ## Authorization model
 
-**Signed intent.** Every PQC approval signs `Intent::signing_bytes()`. That's a versioned, fixed-width encoding of `chain_id` (genesis hash), `vault`, `policy_epoch`, `nonce`, `expires_at` and the complete action, keys included. A test checks that changing any field changes the bytes.
+**Signed intent.** Every PQC approval signs `Intent::signing_bytes()` (`bunker_wire::intent_preimage`, tag `ZOLANA-BUNKER-INTENT-V2`). That's a versioned, fixed-width encoding of `chain_id` (genesis hash), `vault` (the vault PDA address, which also binds the program id), `policy_epoch` (key version), `nonce`, `expires_at` and the complete action. Public keys inside actions appear as a scheme id plus `key_hash = SHA-256("ZOLANA-BUNKER-PK-V1" || scheme || pk)`. That lets the program rebuild the preimage without the 0.9–2 KB keys, and the hash binds the key just as well. A test checks that changing any field changes the bytes. V2 replaced V1's inline keys when the program was added, so nothing signed under V1 carries over.
 
 **Quorum check** (`verify_quorum`). There must be exactly one approval for each of slots 0, 1 and 2, in any order. Each approval's declared scheme must equal the scheme registered for that slot. Structure checks run before any signature verification. Rejections: unknown slot, duplicate slot, missing slot, wrong declared scheme, invalid signature.
 
@@ -52,7 +54,7 @@ The 3-of-3 signatures alone are 9.6× a legacy/v0 packet (1,232 B) and 2.9× a v
 
 **Policy registration.** `Policy::new` rejects a key tagged with the wrong scheme for its slot, two keys of one scheme, and key bytes that don't decode as the slot's scheme. The same checks apply to `RotateSlot` and to the new policy in `BeginRecovery`.
 
-**Commitments.** `Policy::commitment(epoch)`, `Intent::digest()` and `witness_commitment(approvals)` are SHA-256 digests. A successful `execute_signed` returns an `ExecutionRecord { policy_commitment, intent_digest, witness_commitment, nonce }`. That record is the on-chain footprint in the placement design below.
+**Commitments.** `Policy::commitment(epoch)` (= SHA-256 of `bunker_wire::policy_preimage`, built from the three key hashes; the program recomputes the same value), `Intent::digest()` and `witness_commitment(approvals)` are SHA-256 digests. A successful `execute_signed` returns an `ExecutionRecord { policy_commitment, intent_digest, witness_commitment, nonce }`. That record is the on-chain footprint in the placement design below.
 
 ## Bunker state machine
 
@@ -121,10 +123,146 @@ LiteSVM charges the whole budget on a fault, so the CU column only means somethi
 2. **Stack-safe SBF verifiers.** FN-DSA is closest, at 6.4 KB against a 4 KB limit. It would need heap-allocated buffers in `fn-dsa-vrfy` (an upstream patch, not hand-rolled code), then a real CU measurement, then splitting verification across transactions if it's over budget. ML-DSA-65 and SLH-DSA-128s would need far larger changes, and probably more than 1.4M CU each.
 3. A combination: one verifier on chain (for example FN-DSA), with the others verified natively or off-chain. That weakens the "all three enforced" property and would have to be disclosed.
 
+## On-chain vault program
+
+`programs/bunker-vault` is a native Solana program (no Anchor) built with `cargo-build-sbf`. It's 117,880 bytes as built here. It has **no fixed program id**: nothing is deployed, and no program keypair is committed. The vault and receipt addresses are PDAs, so whatever id it gets at deploy time is bound into every intent.
+
+### Vault account: PDA `["bunker-vault", vault_seed]`, 758 bytes, program-owned
+
+One account holds both the vault's lamports and its state. The layout is `bunker_wire::VaultAccount`, little-endian, in this field order:
+
+| Field | Bytes | Meaning |
+| --- | --- | --- |
+| discriminator | 8 | `BNKRVLT2` |
+| layout version | 1 | `2` |
+| bump | 1 | PDA bump |
+| state | 1 | 0 Normal, 1 Bunker, 2 DisengagePending, 3 RecoveryPending |
+| vault_seed | 32 | PDA seed |
+| chain_id | 32 | Genesis hash bound into every intent |
+| attesters | 2 + 5 × 32 | M (threshold), N (count), then up to 5 Ed25519 keys, with unused slots zeroed. Valid sets have 1 ≤ M ≤ N ≤ 5 and distinct, non-zero keys. |
+| operator | 32 | Classical hot key: Normal-mode operations and the panic button |
+| key_version | 8 | Policy epoch. Bumped by every rotation and by recovery |
+| next_nonce | 8 | Approval counter |
+| primary[3] | 3 × 33 | Scheme id + key hash per slot (ML-DSA-65, FN-DSA-512, SLH-DSA-128s) |
+| recovery[3] | 3 × 33 | Recovery set, same shape |
+| pending_primary[3] | 3 × 33 | New primary set while RecoveryPending |
+| policy_hash | 32 | SHA-256(policy_preimage(key_version, primary)) |
+| recovery_policy_hash | 32 | SHA-256(policy_preimage(key_version, recovery)) |
+| disengage_delay, recovery_delay, max_intent_ttl | 3 × 8 | Seconds |
+| engaged_at, disengage_unlock_at, recovery_unlock_at | 3 × 8 | Unix seconds (0 when not set) |
+| last_intent_hash | 32 | Digest of the last applied approval |
+| last_witness_hash | 32 | `witness_commitment` of the last applied approval. Together with `next_nonce - 1`, it locates that approval's receipt. |
+
+### Approval receipt: PDA `["bunker-receipt", vault, nonce (u64 LE), witness_commitment]`, 15,367 bytes
+
+Each 3-of-3 approval gets a program-owned receipt that publishes **the full public keys and the full signatures**. A watcher can then re-verify every approval offline with `bunker-pqc`, using nothing but the account data.
+
+The witness commitment is part of the seed, so nobody can squat the receipt address for a given counter with different bytes. Anyone can open a receipt for their own commitment; opening one for an already-used counter is refused.
+
+| Part | Bytes | Contents |
+| --- | --- | --- |
+| Header | 655 | discriminator `BNKRRCP1`, layout version, bump, status (1 open, 2 consumed), vault, chain_id, nonce, intent_digest, witness_commitment, opener, bytes written. Filled in when consumed: key_version, policy_hash, expires_at, the action (length-prefixed, up to 163 bytes), the three scheme ids, the three key hashes, and the Ed25519 attesters who co-signed (count + up to 5 keys). |
+| Payload | 14,712 | `pk0 (1,952) | pk1 (897) | pk2 (32) | sig0 (3,309) | sig1 (666) | sig2 (7,856)`, in slot order. For `BeginRecovery`, these are the recovery keys. |
+
+Rent for one receipt is **78,714,600 lamports (about 0.079 SOL)**, paid by the opener. Receipts are permanent in this prototype; there is no close instruction yet.
+
+### Instructions
+
+| # | Instruction | Signer(s) | Accounts | What it does |
+| --- | --- | --- | --- | --- |
+| 0 | `Initialize` | payer | payer, vault PDA, system program | Creates the vault PDA and registers chain id, the M-of-N attester set, operator, the 3 primary and 3 recovery key hashes (each slot must hold its pinned scheme), and the delays. Computes both policy hashes. |
+| 1 | `OperatorEngage` | operator | operator, vault | Normal → Bunker (panic button). |
+| 2 | `OperatorWithdraw` | operator | operator, vault, destination | Normal only. **Frozen** in every other state. |
+| 3 | `OperatorSetOperator` | operator | operator, vault | Normal only. **Frozen** otherwise. |
+| 4 | `OperatorCancelDisengage` | operator | operator, vault | DisengagePending → Bunker (tightening only). |
+| 5 | `SubmitApproved` | **M attesters** | vault, receipt, (destination for `Withdraw`), then the attester accounts | Applies one 3-of-3-approved action after checking the attesters and the receipt (below). |
+| 6 | `Finalize` | none (permissionless) | vault | After the timelock: DisengagePending → Normal, or RecoveryPending → Bunker with the new primary installed and the key version bumped. |
+| 7 | `OpenReceipt` | opener | opener, vault, receipt PDA, system program | Creates the receipt for `(nonce, intent_digest, witness_commitment)`. It prefunds rent for the full 15,367 bytes but allocates 10,240 (the CPI create cap); the first chunk write that needs more grows it. |
+| 8 | `WriteReceiptChunk` | opener | opener, receipt | Append-only: `offset` must equal the bytes written so far. Only the opener may write, and only while the receipt is open. |
+
+`SubmitApproved` carries `key_version, nonce, expires_at, intent_digest, policy_commitment, witness_commitment, action`. The actions are `Withdraw`, `RotateSlot`, `SetOperator`, `SetAttesters` (replace the whole M-of-N set; 3-of-3 only), `Engage`, `BeginDisengage`, `CancelDisengage`, `BeginRecovery` (checked against the **recovery** policy hash), and `CancelRecovery` (veto). The program checks, in order:
+
+1. **Attesters.** Every account after vault, receipt and the optional destination must be a transaction signer, a member of the set, and distinct, and there must be at least M of them. A non-signer, an outsider or a duplicate fails the whole transaction. The Ed25519 signatures themselves are verified by the Solana runtime, because attesters co-sign the transaction message, and that message contains the full `SubmitApproved` payload.
+2. `key_version` matches, `nonce == next_nonce`, `now <= expires_at`, and `expires_at - now <= max_intent_ttl`.
+3. It rebuilds the intent preimage from **its own** `chain_id`, **its own** address and the submitted fields and action, and requires `SHA-256(preimage) == intent_digest`.
+4. `policy_commitment` equals the stored `policy_hash`, or `recovery_policy_hash` for `BeginRecovery`.
+5. **Receipt.** It must sit at the right PDA, be open and fully written, and match the vault, nonce, intent digest and witness commitment. SHA-256 of each published public key must equal the registered key hash for its slot. The program recomputes the witness commitment over the three published signatures and requires it to equal the attested one. That catches any tampering with chunks.
+6. The state precondition, and for `Withdraw`, that the destination equals the signed `to` and the vault stays rent-exempt.
+
+Only then does it apply the action, seal the receipt (status consumed, plus key version, policy hash, expiry, action, schemes, key hashes and the co-signing attesters), store `last_intent_hash` and `last_witness_hash`, and increment the counter. Any failure leaves both accounts unchanged.
+
+### Cost per approval (measured in LiteSVM)
+
+| Step | Transactions | CU | Largest tx |
+| --- | --- | --- | --- |
+| `OpenReceipt` | 1 | 8,425 | 342 B |
+| `WriteReceiptChunk` × 15 (1,000-byte chunks) | 15 | 1,695–1,761 each, 25,491 total | 1,211 B (fits the 1,232 B legacy packet) |
+| `SubmitApproved(Withdraw)`, 2-of-3 attesters | 1 | 18,204 | 625 B |
+| `SubmitApproved(Withdraw)`, 5-of-5 | 1 | 19,316 | 916 B |
+| `SubmitApproved(Withdraw)`, 1-of-1 | 1 | 17,855 | 528 B |
+| **Total, 2-of-3** | **17 legacy txs** | **about 52k CU** | |
+
+The receipt check in `SubmitApproved`, which hashes about 14.7 KB through the `sol_sha256` syscall, adds about 12k CU over the previous single-attester version (5.8k). With v1 transactions (4,096 B), if Clawd supports them (unverified), the upload would take about 4 chunk transactions instead of 15.
+
+### From an off-chain approval to the transactions
+
+```rust
+// Every attester, independently, with the full public keys (learned out of band):
+assert_eq!(policy.commitment(onchain.key_version), onchain.policy_hash);
+let approved = bunker_core::onchain::attest(&policy, &intent, &approvals)?; // verifies all 3 PQC sigs; identical bytes for every honest attester
+// Anyone (e.g. a coordinator) publishes the receipt:
+let open = bunker_core::onchain::open_receipt_ix_data(&approved);           // + receipt PDA from onchain::receipt_seeds
+let chunks = bunker_core::onchain::receipt_chunks(&bunker_core::onchain::receipt_payload(&policy, &approvals), 1_000);
+// Then M attesters co-sign one transaction:
+let submit = bunker_wire::VaultInstruction::SubmitApproved(approved).pack();
+// Watchers, later, from the receipt account bytes alone:
+let report = bunker_core::onchain::watcher_verify(&receipt_account_data)?;
+```
+
+`watcher_verify` checks the following, then returns the vault, counter, key version, policy hash, action and co-signing attesters, so the caller can compare them with the vault's history:
+- it rebuilds the intent from the receipt and checks its digest;
+- it checks the policy hash against the published key hashes;
+- it checks each published public key against its key hash;
+- it verifies all three signatures with `bunker-pqc`;
+- it recomputes the witness commitment.
+
+## Trust model
+
+**Enforced on-chain, trustlessly:**
+- the bunker state machine and its timelocks (Clock sysvar);
+- operator-path freezes;
+- the approval counter, expiry and TTL;
+- key-version and policy-hash binding;
+- binding of the executed action to the exact intent digest for this chain and this vault;
+- withdrawal destination and amount;
+- the rent floor;
+- **M distinct registered attesters co-signing**;
+- **publication of the full PQC public keys and signatures**, consistent with the registered key hashes and the attested witness commitment.
+
+**Not enforced: the PQC signatures themselves.** The program still cannot verify ML-DSA, FN-DSA or SLH-DSA. The published receipt is *consistent* (right keys, right commitment), but whether its signatures are *valid* is only checked off-chain: by each honest attester before co-signing, and by any watcher afterwards.
+
+What that means in practice:
+
+- **One compromised attester key can no longer act alone** (with M ≥ 2). It can't withdraw, rotate keys, replace the attester set or start a disengage. Taking over the vault through the approval path now needs M of the N classical attester keys.
+- **A colluding quorum of M attesters can still authorize anything** that passes the binding checks, by publishing garbage "signatures" and co-signing. The test `colluding_quorum_is_detectable_not_prevented` shows exactly this: the forged withdrawal lands. What changed is that the forgery is now **public and attributable**. The receipt holds the bogus signature bytes and names the attesters who co-signed it, and `watcher_verify` flags it immediately (`Signature { slot: 0 }`). Before, a watcher needed the witness from somewhere else. Now it's on-chain at a derivable address for every approval.
+- **Detection is not prevention.** Nothing automatic happens when a watcher flags a receipt. A watcher holding the operator key could hit `OperatorEngage` to freeze the vault. But engaging doesn't stop the approval path (that's the path that works *in* Bunker), so a colluding quorum that already acted has already acted. The timelocks only protect transitions out of Bunker, recovery, and anything an attacker would need a disengage for.
+- **Against a quantum adversary this still fails.** Attesters, operator and fee payer are all classical Ed25519 keys. An adversary who can forge Ed25519 can impersonate M attesters as easily as one. Multi-attester and published signatures raise the **classical** compromise bar and make abuse auditable. They provide **no post-quantum protection**.
+- **Upgrade authority.** If the program is deployed upgradeable, the upgrade authority can replace all of this. It should be made immutable or governed by the same policy before holding anything of value.
+
+So this remains a **testnet prototype of the policy, state machine and audit trail, not trustless post-quantum custody.** That still needs on-chain PQC verification: a native verifier on Clawd's validator, or stack-safe SBF verifiers.
+
+**Operational guidance for a testnet deployment:**
+- choose attesters run by independent operators on independent infrastructure;
+- run at least one watcher that calls `watcher_verify` on every new receipt and alerts;
+- keep the operator key with the watcher as a circuit breaker;
+- keep long disengage and recovery delays.
+
 ## Reproducing
 
 ```sh
-cargo test --workspace --release        # 16 vault tests + 4 scheme tests
+cargo-build-sbf --manifest-path programs/bunker-vault/Cargo.toml       # vault program (tests also build it if missing)
+cargo test --workspace --release        # 18 model + 4 scheme + 2 wire + 14 LiteSVM vault-program tests
+cargo test -p bunker-vault --release -- --nocapture cost_report   # tx counts, sizes, CU, rent
 cargo-build-sbf --manifest-path programs/pqc-verify-bench/Cargo.toml   # prints the frame-size errors above
 cargo run -p bunker-bench --release      # sizes, timings, staging math, LiteSVM results
 ```
@@ -149,11 +287,33 @@ Test keys are generated at runtime from the OS RNG and never written to disk. `c
 | Recovery rejects a malformed new policy | `recovery_rejects_bad_new_policy` |
 | Every intent field is bound | `intent_encoding_binds_every_field` |
 
+On-chain program (`programs/bunker-vault/tests/litesvm.rs`, LiteSVM 0.18.3, real PQC signatures and Ed25519 attesters generated in memory):
+
+| Requirement | Test |
+| --- | --- |
+| Initialize layout; policy hashes equal `bunker-core` commitments; double init rejected; attester-set bounds (M > N, duplicates rejected; 1-of-1 and 5-of-5 allowed) | `initialize_layout_bounds_and_double_init` |
+| M-of-N happy path with any M-subset, and with all N | `m_of_n_happy_path_and_any_m_subset` |
+| Reject M-1 attesters, a duplicated attester, an unknown attester (alone or alongside a quorum), and a listed but unsigned attester | `rejects_m_minus_1_duplicate_and_unknown_attesters` |
+| Rotate the attester set via 3-of-3; invalid set refused; old attesters rejected; new threshold enforced | `rotate_attester_set_via_3_of_3` |
+| Receipt required; partially uploaded receipt rejected; out-of-order, overflowing and non-opener chunks rejected; no reopen; no writes after consumption | `receipt_required_and_incomplete_rejected` |
+| Tampered signature (witness mismatch), swapped public key (key-hash mismatch), receipt for a different intent digest | `tampered_receipt_bytes_rejected` |
+| Published bytes equal exactly what `bunker-pqc` verified; watcher re-verifies from raw account data; watcher catches tampered bytes | `published_bytes_match_and_watcher_reverifies` |
+| A colluding M-of-N quorum forging approvals succeeds on-chain but is flagged by the watcher (honest attesters refuse) | `colluding_quorum_is_detectable_not_prevented` |
+| Engage blocks withdraw and authority change without approval (operator frozen, swapped action, wrong policy, wrong destination, 2-of-3 refused); full path lands while engaged | `engage_blocks_withdraw_and_authority_change_without_approval` |
+| Approved operator change and slot rotation while engaged; old key rejected after rotation; wrong-scheme rotation refused | `approved_authority_changes_land_while_engaged` |
+| Disengage timelock (early by 1 s, exact boundary, frozen while pending) and both cancel paths | `disengage_timelock_enforced` |
+| Recovery: primary keys can't start it, veto, timelock, recovery receipt verifies under the recovery policy, new keys work, old keys dead | `recovery_veto_then_recovery_finalizes` |
+| Wrong vault, wrong key version, expired, replayed counter, receipt for a used counter | `replay_wrong_vault_key_version_and_expiry_rejected` |
+| Tx counts, sizes, CU and rent (prints only) | `cost_report` |
+
 `bunker-pqc` unit tests cover round-trip, wrong message, wrong context, bit flips and other-key rejection for each scheme; rejection of cross-scheme keys and signatures; encoded sizes; and a check that `Debug` never prints secret material.
 
 ## Known gaps
 
-- **No on-chain vault program yet.** The chain side of the placement decision (commitment accounts, record submission, events) is designed, not written.
+- **The vault program trusts an M-of-N quorum of classical Ed25519 attesters for the PQC check** (see [Trust model](#trust-model)). A native PQC verifier, or stack-safe SBF verifiers, are still needed for trustless custody. Watchers aren't wired to anything automatic: there's no on-chain challenge or slashing, and a flagged receipt doesn't freeze the approval path.
+- **Receipts cost about 0.079 SOL each and can't be closed.** Abandoned (never-submitted) receipts also strand their rent. Each approval takes 17 legacy transactions.
+- **The vault program holds native lamports only.** No SPL tokens, no CPI allowlist, no events beyond `msg!` logs.
+- **The recovery key set can't be rotated** (in the model or on-chain), and there is no way to close a vault.
 - **No known-answer test vectors.** Tests are round-trip only, against the pinned crate versions. There are no cross-implementation or cross-platform vectors yet (milestone 2 evidence list).
 - **FN-DSA is pre-standard**, and Falcon signing uses floating-point emulation on non-x86/ARM targets. Side channels in owner-device signing have not been reviewed.
 - **No hybrid Ed25519 AND PQ rule**, no per-intent spend limits or destination allowlist in Bunker, and no rate limits.
@@ -165,7 +325,7 @@ Test keys are generated at runtime from the OS RNG and never written to disk. `c
 
 1. **Pin the baseline.** Confirm Clawd's Agave version, active features and v1 transaction support (milestone 1 in the plan).
 2. **Native verifier spike.** Build an account-aware builtin on a local Agave fork for the three verifiers, with deterministic cost accounting, input bounds and activation tests. Measure CU-equivalent cost on localnet.
-3. **Vault program.** A program that stores the policy commitment, state and nonce, consumes sealed witness accounts, and calls into `bunker-core` transition logic. LiteSVM tests mirror today's model tests. Make it immutable or put its upgrade authority under the PQC policy.
+3. **Harden the vault program further.** A receipt close and rent-reclaim path; a watcher service plus an on-chain challenge window (delay approved outflows above a limit so a flagged receipt can trigger a freeze before funds move); SPL token custody; recovery-set rotation; and an immutable deploy or an upgrade authority under the PQC policy. Then a localnet deploy against Clawd's pinned Agave.
 4. **Stack-safe FN-DSA in SBF.** Work upstream on heap buffers in `fn-dsa-vrfy`, then measure real CU.
 5. **Known-answer vectors and proof of possession** at registration and rotation.
 6. **Hybrid rule and Bunker spend policy** (limits, allowlists), then an external review before anything holds real value.

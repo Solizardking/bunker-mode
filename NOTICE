@@ -1,7 +1,14 @@
 bunker-mode
-Extracted from SolanaFork (github.com/8bitsats/SolanaFork), pull request #48
-"feat(bunker-mode): 3-of-3 PQC cold-storage prototype with bunker state machine",
-commit 4896bf29747128082453a8ab44268edfd6c3144f, authored by Solizardking.
+Standalone copy of the bunker-mode workspace from SolanaFork
+(github.com/8bitsats/SolanaFork), synced to main commit
+b4567333444d1bf5035f9ad99db390bcf9f8073f
+("docs(bunker-mode): add Aristotle FV spec; test-only signer deps").
+
+That tree includes:
+- PR #48 "feat(bunker-mode): 3-of-3 PQC cold-storage prototype with bunker state machine"
+  (commit 4896bf29747128082453a8ab44268edfd6c3144f, authored by Solizardking)
+- PR #49 "Bunker Mode: on-chain vault program (off-chain 3-of-3 PQC attestation)"
+- PR #51 "Bunker Mode: M-of-N attesters + on-chain PQC signature receipts (prototype)"
 
 Licensed under the Apache License, Version 2.0 (see LICENSE), the licence
 declared by the original workspace (license = "Apache-2.0" in Cargo.toml).

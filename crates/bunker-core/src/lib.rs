@@ -18,8 +18,9 @@
 //! signed action consumes the nonce; failures change nothing.
 //!
 //! The crate is `no_std` so the same transition logic can later run inside an
-//! on-chain program or a native builtin. See `docs/BUNKER-MODE.md` for where
-//! verification runs in this milestone and why.
+//! on-chain program or a native builtin. `verify_quorum` does verify the three
+//! PQC signatures, off-chain. The vault program does not: it checks an M-of-N
+//! Ed25519 attester set and receipt hashes. See `docs/BUNKER-MODE.md`.
 #![no_std]
 extern crate alloc;
 
@@ -27,12 +28,15 @@ use alloc::vec::Vec;
 use bunker_pqc::{check_public_key, verify, Scheme, BUNKER_CTX, SLOT_SCHEMES};
 use sha2::{Digest, Sha256};
 
-pub type Pubkey = [u8; 32];
-pub type Hash = [u8; 32];
+pub use bunker_wire::{self as wire, AttesterSet, Hash, KeyRef, Pubkey};
 
-const INTENT_TAG: &[u8] = b"ZOLANA-BUNKER-INTENT-V1";
-const POLICY_TAG: &[u8] = b"ZOLANA-BUNKER-POLICY-V1";
-const WITNESS_TAG: &[u8] = b"ZOLANA-BUNKER-WITNESS-V1";
+pub mod onchain;
+
+use bunker_wire::WITNESS_TAG;
+
+fn sha256(b: &[u8]) -> Hash {
+    Sha256::digest(b).into()
+}
 
 // ---------------------------------------------------------------- errors
 
@@ -69,6 +73,8 @@ pub enum BunkerError {
     TimelockActive { remaining: i64 },
     NothingToFinalize,
     Overflow,
+    /// Attester set violates 1 <= M <= N <= 5 or has duplicate/zero members.
+    BadAttesterSet,
 }
 
 // ---------------------------------------------------------------- keys & policy
@@ -80,10 +86,11 @@ pub struct SignerKey {
 }
 
 impl SignerKey {
-    fn encode_into(&self, out: &mut Vec<u8>) {
-        out.push(self.scheme as u8);
-        out.extend_from_slice(&(self.pk.len() as u16).to_le_bytes());
-        out.extend_from_slice(&self.pk);
+    /// What the chain and the signed intent see: scheme id + SHA-256 of
+    /// `PK_TAG || scheme || pk`.
+    pub fn key_ref(&self) -> KeyRef {
+        let s = self.scheme as u8;
+        KeyRef { scheme: s, key_hash: sha256(&wire::key_hash_preimage(s, &self.pk)) }
     }
 }
 
@@ -112,20 +119,15 @@ impl Policy {
         &self.slots[i]
     }
 
-    fn encode_into(&self, out: &mut Vec<u8>) {
-        for k in &self.slots {
-            k.encode_into(out);
-        }
+    pub fn key_refs(&self) -> [KeyRef; 3] {
+        [0, 1, 2].map(|i| self.slots[i].key_ref())
     }
 
-    /// SHA-256 commitment to the policy's schemes and keys at `epoch`.
-    /// This is what an on-chain account stores instead of ~2.9 KB of keys.
+    /// SHA-256 commitment to the policy's schemes and key hashes at `epoch`
+    /// (`wire::policy_preimage`). The vault program recomputes the same
+    /// value from the key hashes it stores.
     pub fn commitment(&self, epoch: u64) -> Hash {
-        let mut b = Vec::with_capacity(3000);
-        b.extend_from_slice(POLICY_TAG);
-        b.extend_from_slice(&epoch.to_le_bytes());
-        self.encode_into(&mut b);
-        Sha256::digest(&b).into()
+        sha256(&wire::policy_preimage(epoch, &self.key_refs()))
     }
 }
 
@@ -149,35 +151,25 @@ pub enum Action {
     BeginRecovery { new_primary: [SignerKey; 3] },
     /// Primary quorum: veto a pending recovery.
     CancelRecovery,
+    /// Replace the M-of-N Ed25519 attester set that co-signs approvals on-chain.
+    SetAttesters { set: AttesterSet },
 }
 
 impl Action {
-    fn encode_into(&self, out: &mut Vec<u8>) {
+    /// The on-chain form: keys appear as [`KeyRef`]s.
+    pub fn to_wire(&self) -> wire::Action {
         match self {
-            Action::Withdraw { to, amount } => {
-                out.push(1);
-                out.extend_from_slice(to);
-                out.extend_from_slice(&amount.to_le_bytes());
-            }
-            Action::RotateSlot { slot, new_key } => {
-                out.push(2);
-                out.push(*slot);
-                new_key.encode_into(out);
-            }
-            Action::SetOperator { new_operator } => {
-                out.push(3);
-                out.extend_from_slice(new_operator);
-            }
-            Action::Engage => out.push(4),
-            Action::BeginDisengage => out.push(5),
-            Action::CancelDisengage => out.push(6),
+            Action::Withdraw { to, amount } => wire::Action::Withdraw { to: *to, amount: *amount },
+            Action::RotateSlot { slot, new_key } => wire::Action::RotateSlot { slot: *slot, key: new_key.key_ref() },
+            Action::SetOperator { new_operator } => wire::Action::SetOperator { new_operator: *new_operator },
+            Action::Engage => wire::Action::Engage,
+            Action::BeginDisengage => wire::Action::BeginDisengage,
+            Action::CancelDisengage => wire::Action::CancelDisengage,
             Action::BeginRecovery { new_primary } => {
-                out.push(7);
-                for k in new_primary {
-                    k.encode_into(out);
-                }
+                wire::Action::BeginRecovery { new_primary: [0, 1, 2].map(|i| new_primary[i].key_ref()) }
             }
-            Action::CancelRecovery => out.push(8),
+            Action::CancelRecovery => wire::Action::CancelRecovery,
+            Action::SetAttesters { set } => wire::Action::SetAttesters { set: *set },
         }
     }
 
@@ -200,18 +192,12 @@ pub struct Intent {
 }
 
 impl Intent {
-    /// Canonical, versioned byte encoding. Fixed-width little-endian fields,
-    /// length-prefixed keys. Every field affects the bytes.
+    /// Canonical, versioned byte encoding (`wire::intent_preimage`).
+    /// Fixed-width little-endian fields; keys appear as scheme + key hash.
+    /// Every field affects the bytes. The vault program rebuilds exactly
+    /// these bytes from its own state plus the submitted action.
     pub fn signing_bytes(&self) -> Vec<u8> {
-        let mut b = Vec::with_capacity(256);
-        b.extend_from_slice(INTENT_TAG);
-        b.extend_from_slice(&self.chain_id);
-        b.extend_from_slice(&self.vault);
-        b.extend_from_slice(&self.policy_epoch.to_le_bytes());
-        b.extend_from_slice(&self.nonce.to_le_bytes());
-        b.extend_from_slice(&self.expires_at.to_le_bytes());
-        self.action.encode_into(&mut b);
-        b
+        wire::intent_preimage(&self.chain_id, &self.vault, self.policy_epoch, self.nonce, self.expires_at, &self.action.to_wire())
     }
 
     pub fn digest(&self) -> Hash {
@@ -290,8 +276,11 @@ impl State {
 #[derive(Clone, Debug)]
 pub struct VaultConfig {
     pub chain_id: Hash,
+    /// On-chain: the vault PDA address.
     pub vault_id: Pubkey,
     pub operator: Pubkey,
+    /// M-of-N Ed25519 attesters that co-sign verified approvals on-chain.
+    pub attesters: AttesterSet,
     pub primary: Policy,
     pub recovery: Policy,
     /// Seconds between BeginDisengage and the earliest finalize.
@@ -330,6 +319,7 @@ pub struct ExecutionRecord {
 pub enum Effect {
     Transferred { to: Pubkey, amount: u64 },
     OperatorChanged { new_operator: Pubkey },
+    AttestersChanged { set: AttesterSet },
     PolicyRotated { epoch: u64 },
     StateChanged,
 }
@@ -365,6 +355,12 @@ impl Vault {
     }
     pub fn operator(&self) -> &Pubkey {
         &self.cfg.operator
+    }
+    pub fn config(&self) -> &VaultConfig {
+        &self.cfg
+    }
+    pub fn attesters(&self) -> &AttesterSet {
+        &self.cfg.attesters
     }
     pub fn primary(&self) -> &Policy {
         &self.cfg.primary
@@ -484,6 +480,13 @@ impl Vault {
         match (action, &self.state) {
             (Action::Withdraw { amount, .. }, _) if *amount > self.balance => Err(BunkerError::InsufficientFunds),
             (Action::Withdraw { .. }, _) | (Action::SetOperator { .. }, _) => Ok(()),
+            (Action::SetAttesters { set }, _) => {
+                if set.is_valid() {
+                    Ok(())
+                } else {
+                    Err(BunkerError::BadAttesterSet)
+                }
+            }
             (Action::RotateSlot { slot, new_key }, _) => {
                 if *slot >= 3 {
                     return Err(BunkerError::UnknownSlot { slot: *slot });
@@ -510,6 +513,10 @@ impl Vault {
             Action::SetOperator { new_operator } => {
                 self.cfg.operator = *new_operator;
                 Ok(Effect::OperatorChanged { new_operator: *new_operator })
+            }
+            Action::SetAttesters { set } => {
+                self.cfg.attesters = *set;
+                Ok(Effect::AttestersChanged { set: *set })
             }
             Action::RotateSlot { slot, new_key } => {
                 self.cfg.primary.slots[*slot as usize] = new_key.clone();

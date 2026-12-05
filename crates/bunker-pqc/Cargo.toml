@@ -21,3 +21,11 @@ fn-dsa = { workspace = true, optional = true }
 rand_core06 = { package = "rand_core", version = "0.6", features = ["getrandom"], optional = true }
 getrandom = { version = "0.2", optional = true }
 zeroize = { version = "1.8", optional = true }
+
+# Same crates as the `signer` feature, linked only into this package's tests.
+# Do not add `signer` to an on-chain program dependency to run these tests.
+[dev-dependencies]
+fn-dsa = { workspace = true }
+rand_core06 = { package = "rand_core", version = "0.6", features = ["getrandom"] }
+getrandom = { version = "0.2" }
+zeroize = { version = "1.8" }

@@ -1,0 +1,9 @@
+[package]
+name = "bunker-wire"
+description = "PROTOTYPE: shared byte formats for Bunker Mode (signed-intent and policy preimages, vault program instructions, vault account layout). No dependencies, no_std, hash-agnostic so it runs off-chain and in SBF."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
