@@ -8,7 +8,7 @@ use bunker_core::{onchain, Action, Approval, AttesterSet, BunkerError, Intent, P
 use bunker_pqc::{signer::TestSigner, Scheme, SLOT_SCHEMES};
 use bunker_vault::processor::VaultError;
 use bunker_wire::{
-    Approved, ReceiptHeader, VaultAccount, VaultInstruction, PAYLOAD_LEN, RECEIPT_CONSUMED, RECEIPT_OPEN, STATE_BUNKER,
+    Approved, ReceiptHeader, VaultAccount, NO_VERIFIER, VaultInstruction, PAYLOAD_LEN, RECEIPT_CONSUMED, RECEIPT_OPEN, STATE_BUNKER,
     STATE_DISENGAGE_PENDING, STATE_NORMAL, STATE_RECOVERY_PENDING, VAULT_SEED,
 };
 use litesvm::LiteSVM;
@@ -87,6 +87,10 @@ struct Env {
     vault: Address,
     primary: Keys,
     recovery: Keys,
+    /// The FN-DSA verifier program the vault was initialised with, if any.
+    /// `submit_raw` appends it (after the destination) and `send_sized` adds
+    /// a compute-budget instruction when it is present.
+    verifier: Option<Address>,
 }
 
 fn set_time(svm: &mut LiteSVM, t: i64) {
@@ -117,7 +121,15 @@ impl Env {
         self.svm.expire_blockhash(); // distinct tx signature every time
         let mut all: Vec<&Keypair> = vec![&self.payer];
         all.extend_from_slice(signers);
-        let tx = Transaction::new_signed_with_payer(&[ix], Some(&self.payer.pubkey()), &all, self.svm.latest_blockhash());
+        let mut ixs = Vec::new();
+        if self.verifier.is_some_and(|v| ix.accounts.iter().any(|m| m.pubkey == v)) {
+            // The verifier alone costs ~0.5M CU; the default is 200k per instruction.
+            let mut data = vec![2u8];
+            data.extend_from_slice(&1_400_000u32.to_le_bytes());
+            ixs.push(Instruction { program_id: solana_sdk_ids::compute_budget::ID, accounts: vec![], data });
+        }
+        ixs.push(ix);
+        let tx = Transaction::new_signed_with_payer(&ixs, Some(&self.payer.pubkey()), &all, self.svm.latest_blockhash());
         let size = bincode::serialized_size(&tx).unwrap() as usize;
         self.svm
             .send_transaction(tx)
@@ -230,6 +242,9 @@ impl Env {
         if let Some(d) = dest {
             accounts.push(AccountMeta::new(d, false));
         }
+        if let Some(v) = self.verifier {
+            accounts.push(AccountMeta::new_readonly(v, false));
+        }
         for s in signers {
             accounts.push(AccountMeta::new_readonly(s.pubkey(), true));
         }
@@ -273,6 +288,11 @@ impl Env {
 
 #[allow(clippy::too_many_arguments)]
 fn init_vault(svm: &mut LiteSVM, program: Address, payer: &Keypair, seed: [u8; 32], attesters: AttesterSet, operator: &Address, primary: &Keys, recovery: &Keys) -> Result<Address, String> {
+    init_vault_with(svm, program, payer, seed, attesters, operator, primary, recovery, NO_VERIFIER)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn init_vault_with(svm: &mut LiteSVM, program: Address, payer: &Keypair, seed: [u8; 32], attesters: AttesterSet, operator: &Address, primary: &Keys, recovery: &Keys, verifier: [u8; 32]) -> Result<Address, String> {
     let (vault, _) = Address::find_program_address(&[VAULT_SEED, &seed], &program);
     let mirror = bunker_core::Vault::new(bunker_core::VaultConfig {
         chain_id: CHAIN,
@@ -286,7 +306,7 @@ fn init_vault(svm: &mut LiteSVM, program: Address, payer: &Keypair, seed: [u8; 3
         max_intent_ttl: TTL,
         initial_balance: 0,
     });
-    let p = onchain::init_params(&mirror, seed);
+    let p = onchain::init_params_with_verifier(&mirror, seed, verifier);
     let ix = Instruction {
         program_id: program,
         accounts: vec![
@@ -308,6 +328,20 @@ fn env() -> Env {
 }
 
 fn env_with(n: usize, m: usize) -> Env {
+    env_build(n, m, false)
+}
+
+/// Where the built FN-DSA-512 verifier lives (see the `verified_*` tests).
+fn verifier_so() -> String {
+    std::env::var("FNDSA_VERIFIER_SO").expect("set FNDSA_VERIFIER_SO to the lean-svm fndsa512_verify.so")
+}
+
+/// A vault pinned to the FN-DSA verifier program.
+fn env_verified() -> Env {
+    env_build(3, 2, true)
+}
+
+fn env_build(n: usize, m: usize, with_verifier: bool) -> Env {
     ensure_built();
     let mut svm = LiteSVM::new();
     let program = Address::new_unique();
@@ -319,8 +353,15 @@ fn env_with(n: usize, m: usize) -> Env {
     let operator = Keypair::new();
     let (primary, recovery) = (Keys::new(), Keys::new());
     let set = attester_set(&attesters, m as u8);
-    let vault = init_vault(&mut svm, program, &payer, [42u8; 32], set, &operator.pubkey(), &primary, &recovery).unwrap();
-    let e = Env { svm, program, payer, attesters, threshold: m, operator, vault, primary, recovery };
+    let verifier = with_verifier.then(|| {
+        let v = Address::new_unique();
+        svm.add_program_from_file(v, verifier_so()).unwrap();
+        v
+    });
+    let pinned = verifier.map(|v| v.to_bytes()).unwrap_or(NO_VERIFIER);
+    let vault = init_vault_with(&mut svm, program, &payer, [42u8; 32], set, &operator.pubkey(), &primary, &recovery, pinned).unwrap();
+    let e = Env { svm, program, payer, attesters, threshold: m, operator, vault, primary, recovery, verifier };
+    assert_eq!(e.state().verifier, pinned);
     let st = e.state();
     assert_eq!(st.state, STATE_NORMAL);
     assert_eq!(st.attesters, set);
@@ -780,4 +821,162 @@ fn cost_report() {
         }
         println!("COST n={n} m={m} submit_withdraw_cu={sub_cu} submit_tx_bytes={sub_sz} total_txs={}", 2 + chunk_cu.len());
     }
+}
+
+// ------------------------------------------------- on-chain FN-DSA verification
+//
+// These need the verifier program built from lean-svm
+// (`lake exe lean-svm build Examples.FnDsa512Verify Examples.FnDsa512Verify.entrypoint -o fndsa512_verify.so --certify`):
+//   FNDSA_VERIFIER_SO=/path/fndsa512_verify.so cargo test --release -p bunker-vault --test litesvm -- --ignored
+
+/// Attested approvals whose signatures were replaced per slot: `Some(sig)`
+/// swaps that slot's signature, `None` keeps the honest one. The off-chain
+/// check is skipped, as a colluding attester quorum would.
+fn colluding(e: &Env, i: &Intent, swap: [Option<Vec<u8>>; 3]) -> Prepared {
+    let mut approvals = e.primary.approve(i);
+    for (slot, s) in swap.into_iter().enumerate() {
+        if let Some(sig) = s {
+            approvals[slot].sig = sig;
+        }
+    }
+    let a = Approved {
+        key_version: i.policy_epoch,
+        nonce: i.nonce,
+        expires_at: i.expires_at,
+        intent_digest: i.digest(),
+        policy_commitment: e.primary.policy().commitment(0),
+        witness_commitment: bunker_core::witness_commitment(&approvals),
+        action: i.action.to_wire(),
+    };
+    Prepared { a, payload: onchain::receipt_payload(&e.primary.policy(), &approvals) }
+}
+
+fn junk(slot: usize) -> Option<Vec<u8>> {
+    Some(vec![0x5A; SLOT_SCHEMES[slot].sig_len()])
+}
+
+#[test]
+#[ignore = "needs FNDSA_VERIFIER_SO"]
+fn verified_happy_path_lands_and_reports_cost() {
+    let mut e = env_verified();
+    let alice = Address::new_unique();
+    let p = e.prepare(false, Action::Withdraw { to: alice.to_bytes(), amount: SOL });
+    e.publish(&p);
+    let (cu, sz) = e.submit_as(&p.a, Some(alice), &e.quorum()).unwrap();
+    println!("COST verified_submit_withdraw_cu={cu} tx_bytes={sz}");
+    assert_eq!(e.lamports(&alice), SOL);
+    assert_eq!(e.state().next_nonce, 1);
+    assert!(cu > 400_000 && cu < 1_400_000, "unexpected CU {cu}");
+    let data = e.svm.get_account(&e.receipt_addr(&p.a)).unwrap().data;
+    assert!(onchain::watcher_verify(&data).is_ok(), "honest receipt verifies off-chain too");
+}
+
+#[test]
+#[ignore = "needs FNDSA_VERIFIER_SO"]
+fn verified_vault_rejects_forged_fn_dsa_even_with_full_quorum() {
+    let mut e = env_verified();
+    let mallory = Address::new_unique();
+    let i = e.intent(Action::Withdraw { to: mallory.to_bytes(), amount: SOL });
+    // All three signatures forged: the case `colluding_quorum_is_detectable_not_prevented` lets through.
+    let p = colluding(&e, &i, [junk(0), junk(1), junk(2)]);
+    e.publish(&p);
+    let r = e.submit_as(&p.a, Some(mallory), &e.quorum());
+    println!("forged FN-DSA -> {r:?}");
+    assert_eq!(code(&r), Some(4), "verifier rejects the signature encoding");
+    assert_eq!(e.lamports(&mallory), 0);
+    assert_eq!(e.state().next_nonce, 0);
+    // Only the FN-DSA slot forged: still rejected.
+    let p = colluding(&e, &i, [None, junk(1), None]);
+    e.publish(&p);
+    let r = e.submit_as(&p.a, Some(mallory), &e.quorum());
+    assert_eq!(code(&r), Some(4));
+    assert_eq!(e.lamports(&mallory), 0);
+}
+
+#[test]
+#[ignore = "needs FNDSA_VERIFIER_SO"]
+fn verified_vault_rejects_a_valid_signature_over_a_different_intent() {
+    let mut e = env_verified();
+    let mallory = Address::new_unique();
+    let i = e.intent(Action::Withdraw { to: mallory.to_bytes(), amount: SOL });
+    let other = e.intent(Action::Withdraw { to: mallory.to_bytes(), amount: 5 * SOL });
+    // A well-formed FN-DSA signature by the registered key, but over another intent.
+    let wrong = e.primary.0[1].sign(&other.signing_bytes());
+    let p = colluding(&e, &i, [None, Some(wrong), None]);
+    e.publish(&p);
+    let r = e.submit_as(&p.a, Some(mallory), &e.quorum());
+    println!("wrong-intent FN-DSA -> {r:?}");
+    assert_eq!(code(&r), Some(5), "norm check fails");
+    assert_eq!(e.lamports(&mallory), 0);
+    assert_eq!(e.state().next_nonce, 0);
+}
+
+#[test]
+#[ignore = "needs FNDSA_VERIFIER_SO"]
+fn verified_vault_still_cannot_see_the_other_two_slots() {
+    let mut e = env_verified();
+    let mallory = Address::new_unique();
+    let i = e.intent(Action::Withdraw { to: mallory.to_bytes(), amount: SOL });
+    // ML-DSA and SLH-DSA forged, FN-DSA honest: the program has no verifier for those.
+    let p = colluding(&e, &i, [junk(0), None, junk(2)]);
+    e.publish(&p);
+    e.submit_as(&p.a, Some(mallory), &e.quorum()).unwrap();
+    assert_eq!(e.lamports(&mallory), SOL);
+    let data = e.svm.get_account(&e.receipt_addr(&p.a)).unwrap().data;
+    assert_eq!(onchain::watcher_verify(&data), Err(onchain::WatchError::Signature { slot: 0 }), "the watcher still flags it");
+}
+
+#[test]
+#[ignore = "needs FNDSA_VERIFIER_SO"]
+fn verified_vault_requires_the_pinned_verifier_account() {
+    let mut e = env_verified();
+    let alice = Address::new_unique();
+    let p = e.prepare(false, Action::Withdraw { to: alice.to_bytes(), amount: SOL });
+    e.publish(&p);
+    let good = e.verifier;
+    // Another executable account in its place (the vault program itself).
+    e.verifier = Some(e.program);
+    assert_eq!(code(&e.submit_as(&p.a, Some(alice), &e.quorum())), err(VaultError::BadVerifier));
+    // A non-executable account.
+    e.verifier = Some(e.payer.pubkey());
+    assert_eq!(code(&e.submit_as(&p.a, Some(alice), &e.quorum())), err(VaultError::BadVerifier));
+    e.verifier = good;
+    e.submit_as(&p.a, Some(alice), &e.quorum()).unwrap();
+    assert_eq!(e.lamports(&alice), SOL);
+}
+
+#[test]
+#[ignore = "needs FNDSA_VERIFIER_SO"]
+fn verified_recovery_path_is_checked_too() {
+    let mut e = env_verified();
+    let attacker = Keys::new();
+    let i = e.intent(Action::BeginRecovery { new_primary: attacker.signer_keys() });
+    let p = colluding(&e, &i, [None, None, None]);
+    // Same intent signed by the *recovery* policy but with a junk FN-DSA signature.
+    let mut approvals = e.recovery.approve(&i);
+    approvals[1].sig = vec![0x5A; SLOT_SCHEMES[1].sig_len()];
+    let forged = Approved { policy_commitment: e.recovery.policy().commitment(0), witness_commitment: bunker_core::witness_commitment(&approvals), ..p.a };
+    let bad = Prepared { a: forged, payload: onchain::receipt_payload(&e.recovery.policy(), &approvals) };
+    e.publish(&bad);
+    assert_eq!(code(&e.submit_as(&bad.a, None, &e.quorum())), Some(4));
+    assert_eq!(e.state().state, STATE_NORMAL);
+    // The honest recovery goes through.
+    e.approved(true, Action::BeginRecovery { new_primary: attacker.signer_keys() }, None).unwrap();
+    assert_eq!(e.state().state, STATE_RECOVERY_PENDING);
+}
+
+#[test]
+fn initialize_rejects_verifier_equal_to_program_and_stores_pinned_one() {
+    let mut e = env();
+    let payer = e.payer.insecure_clone();
+    let set = attester_set(&e.attesters, 2);
+    let o = e.operator.pubkey();
+    let r = init_vault_with(&mut e.svm, e.program, &payer, [50u8; 32], set, &o, &e.primary, &e.recovery, e.program.to_bytes());
+    assert!(r.unwrap_err().contains(&format!("Custom({})", VaultError::BadConfig as u32)));
+    // Any other key is pinned as given; a vault with no verifier keeps today's behaviour.
+    let v = Address::new_unique();
+    let vault = init_vault_with(&mut e.svm, e.program, &payer, [51u8; 32], set, &o, &e.primary, &e.recovery, v.to_bytes()).unwrap();
+    let st = VaultAccount::unpack(&e.svm.get_account(&vault).unwrap().data).unwrap();
+    assert_eq!(st.verifier, v.to_bytes());
+    assert_eq!(e.state().verifier, NO_VERIFIER);
 }

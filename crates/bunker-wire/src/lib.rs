@@ -44,6 +44,18 @@ pub const MAX_ATTESTERS: usize = 5;
 /// Scheme ids pinned to slots 0, 1, 2 (ML-DSA-65, FN-DSA-512, SLH-DSA-SHA2-128s).
 pub const SLOT_SCHEME_IDS: [u8; 3] = [1, 2, 3];
 
+/// The slot whose scheme (FN-DSA-512) the vault can verify on-chain.
+pub const FN_DSA_SLOT: usize = 1;
+
+/// Domain-separation context every PQC approval is signed under. It must equal
+/// `bunker_pqc::BUNKER_CTX` (a `bunker-core` test asserts this); the vault passes
+/// it to the on-chain FN-DSA verifier.
+pub const PQC_SIGN_CTX: &[u8] = b"ZOLANA-BUNKER-MODE-V1";
+
+/// `VaultAccount::verifier` / `InitParams::verifier` value meaning "no on-chain
+/// verifier": the FN-DSA slot is then checked only by the attesters, off-chain.
+pub const NO_VERIFIER: Pubkey = [0u8; 32];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WireError {
     Truncated,
@@ -333,6 +345,9 @@ pub struct InitParams {
     pub chain_id: Hash,
     pub attesters: AttesterSet,
     pub operator: Pubkey,
+    /// Program id of the FN-DSA-512 verifier the vault calls on every
+    /// `SubmitApproved` ([`NO_VERIFIER`] = none). Fixed for the vault's life.
+    pub verifier: Pubkey,
     pub primary: [KeyRef; 3],
     pub recovery: [KeyRef; 3],
     pub disengage_delay: i64,
@@ -361,7 +376,11 @@ pub struct Approved {
 /// * `OperatorEngage` / `OperatorSetOperator` / `OperatorCancelDisengage`: `[operator (s), vault (w)]`
 /// * `OperatorWithdraw`: `[operator (s), vault (w), destination (w)]`
 /// * `SubmitApproved`: `[vault (w), receipt (w)]`, then `[destination (w)]` for
-///   `Withdraw`, then at least M attester accounts, each a transaction signer
+///   `Withdraw`, then `[verifier program]` if the vault has a verifier (it must
+///   be the vault's `verifier`), then at least M attester accounts, each a
+///   transaction signer. With a verifier the transaction needs a raised
+///   compute budget: measured 566k CU for a withdrawal (the verifier alone is
+///   roughly 530k to 640k depending on message length and signature).
 /// * `Finalize`: `[vault (w)]` (permissionless crank)
 /// * `OpenReceipt`: `[opener (s,w), vault, receipt PDA (w), system program]`
 /// * `WriteReceiptChunk`: `[opener (s), receipt (w)]`
@@ -390,6 +409,7 @@ impl VaultInstruction {
                 o.extend_from_slice(&p.chain_id);
                 p.attesters.put(&mut o);
                 o.extend_from_slice(&p.operator);
+                o.extend_from_slice(&p.verifier);
                 for k in p.primary.iter().chain(p.recovery.iter()) {
                     k.put(&mut o);
                 }
@@ -442,6 +462,7 @@ impl VaultInstruction {
                 chain_id: r.h32()?,
                 attesters: r.attesters()?,
                 operator: r.h32()?,
+                verifier: r.h32()?,
                 primary: r.keyrefs()?,
                 recovery: r.keyrefs()?,
                 disengage_delay: r.i64()?,
@@ -475,6 +496,27 @@ impl VaultInstruction {
     }
 }
 
+// ------------------------------------------------------------------ verifier call
+
+/// Instruction data of the on-chain FN-DSA-512 verifier the vault calls
+/// (`Examples.FnDsa512Verify` in lean-svm; no accounts):
+/// `pk[897] || sig[666] || ctx_len u8 || ctx || msg`.
+///
+/// The program succeeds iff `fn-dsa-vrfy` 0.4.0 accepts the signature in raw-message
+/// mode with this domain context, and otherwise fails the whole transaction.
+pub fn fndsa_verify_ix_data(pk: &[u8], sig: &[u8], ctx: &[u8], msg: &[u8]) -> Vec<u8> {
+    debug_assert_eq!(pk.len(), PK_LENS[FN_DSA_SLOT]);
+    debug_assert_eq!(sig.len(), SIG_LENS[FN_DSA_SLOT]);
+    debug_assert!(ctx.len() <= 255);
+    let mut o = Vec::with_capacity(pk.len() + sig.len() + 1 + ctx.len() + msg.len());
+    o.extend_from_slice(pk);
+    o.extend_from_slice(sig);
+    o.push(ctx.len() as u8);
+    o.extend_from_slice(ctx);
+    o.extend_from_slice(msg);
+    o
+}
+
 // ------------------------------------------------------------------ account
 
 pub const STATE_NORMAL: u8 = 0;
@@ -496,6 +538,9 @@ pub struct VaultAccount {
     pub attesters: AttesterSet,
     /// Classical hot key for Normal-mode operations and the panic button.
     pub operator: Pubkey,
+    /// Program id of the on-chain FN-DSA-512 verifier ([`NO_VERIFIER`] = none).
+    /// Set at `Initialize` and never changed.
+    pub verifier: Pubkey,
     /// Policy epoch. Bumped by every key rotation and by recovery.
     pub key_version: u64,
     /// Approval counter: the nonce the next approval must carry.
@@ -519,9 +564,9 @@ pub struct VaultAccount {
 }
 
 impl VaultAccount {
-    /// 8 disc + 1 layout version + 2 + 3*32 + attester set + 2*8 + 9*33 + 2*32 + 6*8 + 2*32
-    pub const LEN: usize = 8 + 1 + 2 + 3 * 32 + AttesterSet::LEN + 2 * 8 + 9 * KeyRef::LEN + 2 * 32 + 6 * 8 + 2 * 32;
-    pub const LAYOUT_VERSION: u8 = 2;
+    /// 8 disc + 1 layout version + 2 + 4*32 + attester set + 2*8 + 9*33 + 2*32 + 6*8 + 2*32
+    pub const LEN: usize = 8 + 1 + 2 + 4 * 32 + AttesterSet::LEN + 2 * 8 + 9 * KeyRef::LEN + 2 * 32 + 6 * 8 + 2 * 32;
+    pub const LAYOUT_VERSION: u8 = 3;
 
     pub fn pack(&self) -> Vec<u8> {
         let mut o = Vec::with_capacity(Self::LEN);
@@ -533,6 +578,7 @@ impl VaultAccount {
         o.extend_from_slice(&self.chain_id);
         self.attesters.put(&mut o);
         o.extend_from_slice(&self.operator);
+        o.extend_from_slice(&self.verifier);
         o.extend_from_slice(&self.key_version.to_le_bytes());
         o.extend_from_slice(&self.next_nonce.to_le_bytes());
         for k in self.primary.iter().chain(self.recovery.iter()).chain(self.pending_primary.iter()) {
@@ -571,6 +617,7 @@ impl VaultAccount {
             chain_id: r.h32()?,
             attesters: r.attesters()?,
             operator: r.h32()?,
+            verifier: r.h32()?,
             key_version: r.u64()?,
             next_nonce: r.u64()?,
             primary: r.keyrefs()?,
@@ -786,6 +833,7 @@ mod tests {
         let v = VaultAccount {
             bump: 254,
             state: 3,
+            verifier: [0xAA; 32],
             key_version: 7,
             attesters: AttesterSet::new(1, &[[8; 32]]).unwrap(),
             primary: [k; 3],
@@ -810,6 +858,43 @@ mod tests {
         assert_eq!(VaultInstruction::unpack(&ix.pack()), Ok(ix.clone()));
         assert_eq!(sig_range(2).end, PAYLOAD_LEN);
         assert_eq!(pk_range(2).end, sig_range(0).start);
+    }
+
+    #[test]
+    fn initialize_roundtrips_with_verifier() {
+        let k = KeyRef { scheme: 2, key_hash: [7; 32] };
+        for verifier in [NO_VERIFIER, [0xBB; 32]] {
+            let ix = VaultInstruction::Initialize(InitParams {
+                vault_seed: [1; 32],
+                chain_id: [2; 32],
+                attesters: AttesterSet::new(2, &[[3; 32], [4; 32], [5; 32]]).unwrap(),
+                operator: [6; 32],
+                verifier,
+                primary: [k; 3],
+                recovery: [k; 3],
+                disengage_delay: 10,
+                recovery_delay: 20,
+                max_intent_ttl: 30,
+            });
+            assert_eq!(VaultInstruction::unpack(&ix.pack()), Ok(ix.clone()));
+            // the verifier sits between the operator and the key sets
+            let b = ix.pack();
+            let at = 1 + 32 + 32 + AttesterSet::LEN + 32;
+            assert_eq!(&b[at..at + 32], &verifier);
+        }
+    }
+
+    #[test]
+    fn fndsa_verifier_ix_layout() {
+        let (pk, sig, msg) = ([1u8; 897], [2u8; 666], [3u8; 40]);
+        let d = fndsa_verify_ix_data(&pk, &sig, PQC_SIGN_CTX, &msg);
+        assert_eq!(d.len(), 897 + 666 + 1 + PQC_SIGN_CTX.len() + msg.len());
+        assert_eq!(&d[..897], &pk[..]);
+        assert_eq!(&d[897..897 + 666], &sig[..]);
+        assert_eq!(d[1563] as usize, PQC_SIGN_CTX.len());
+        assert_eq!(&d[1564..1564 + PQC_SIGN_CTX.len()], PQC_SIGN_CTX);
+        assert_eq!(&d[1564 + PQC_SIGN_CTX.len()..], &msg[..]);
+        assert_eq!(SLOT_SCHEME_IDS[FN_DSA_SLOT], 2);
     }
 
     #[test]

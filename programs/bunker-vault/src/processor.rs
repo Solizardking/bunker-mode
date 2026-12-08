@@ -1,16 +1,17 @@
 //! Instruction processing. Byte formats live in `bunker-wire`.
 
 use bunker_wire::{
-    intent_preimage, key_hash_preimage, pk_range, policy_preimage, sig_range, slots_well_formed, witness_entry_header, Action,
-    Approved, InitParams, KeyRef, ReceiptHeader, VaultAccount, VaultInstruction, MAX_ATTESTERS, PAYLOAD_LEN, RECEIPT_CONSUMED,
-    RECEIPT_OPEN, RECEIPT_SEED, SIG_LENS, SLOT_SCHEME_IDS, STATE_BUNKER, STATE_DISENGAGE_PENDING, STATE_NORMAL,
-    STATE_RECOVERY_PENDING, VAULT_SEED, WITNESS_TAG,
+    fndsa_verify_ix_data, intent_preimage, key_hash_preimage, pk_range, policy_preimage, sig_range, slots_well_formed,
+    witness_entry_header, Action, Approved, InitParams, KeyRef, ReceiptHeader, VaultAccount, VaultInstruction, FN_DSA_SLOT,
+    MAX_ATTESTERS, NO_VERIFIER, PAYLOAD_LEN, PQC_SIGN_CTX, RECEIPT_CONSUMED, RECEIPT_OPEN, RECEIPT_SEED, SIG_LENS,
+    SLOT_SCHEME_IDS, STATE_BUNKER, STATE_DISENGAGE_PENDING, STATE_NORMAL, STATE_RECOVERY_PENDING, VAULT_SEED, WITNESS_TAG,
 };
 use solana_account_info::MAX_PERMITTED_DATA_INCREASE;
 use solana_account_info::AccountInfo;
 use solana_address::Address;
 use solana_clock::Clock;
-use solana_cpi::invoke_signed;
+use solana_cpi::{invoke, invoke_signed};
+use solana_instruction::Instruction;
 use solana_msg::msg;
 use solana_program_error::{ProgramError, ProgramResult};
 use solana_get_sysvar::GetSysvar as _;
@@ -55,6 +56,9 @@ pub enum VaultError {
     KeyHashMismatch = 30,
     ChunkOutOfOrder = 31,
     NotOpener = 32,
+    /// The vault has an on-chain verifier and the account passed in its place
+    /// is not that program (or is not executable).
+    BadVerifier = 33,
 }
 
 impl From<VaultError> for ProgramError {
@@ -141,6 +145,11 @@ fn initialize(program_id: &Address, it: &mut core::slice::Iter<AccountInfo>, p: 
     if p.disengage_delay <= 0 || p.recovery_delay <= 0 || p.max_intent_ttl <= 0 {
         return Err(VaultError::BadConfig.into());
     }
+    // A verifier that is this program can only ever fail (its instruction data
+    // is not a vault instruction), which would lock the vault.
+    if p.verifier == program_id.to_bytes() {
+        return Err(VaultError::BadConfig.into());
+    }
     let rent = Rent::get()?;
     let lamports = rent.minimum_balance(VaultAccount::LEN);
     invoke_signed(
@@ -155,6 +164,7 @@ fn initialize(program_id: &Address, it: &mut core::slice::Iter<AccountInfo>, p: 
         chain_id: p.chain_id,
         attesters: p.attesters,
         operator: p.operator,
+        verifier: p.verifier,
         key_version: 0,
         next_nonce: 0,
         primary: p.primary,
@@ -285,6 +295,17 @@ fn submit_approved(program_id: &Address, accounts: &mut core::slice::Iter<Accoun
     let receipt = next(accounts)?;
     let mut st = load(program_id, vault)?;
     let dest = if matches!(a.action, Action::Withdraw { .. }) { Some(next(accounts)?) } else { None };
+    // A vault with an on-chain FN-DSA verifier takes that program's account
+    // next; everything after it is an attester.
+    let verifier = if st.verifier != NO_VERIFIER {
+        let v = next(accounts)?;
+        if v.key.to_bytes() != st.verifier || !v.executable {
+            return Err(VaultError::BadVerifier.into());
+        }
+        Some(v)
+    } else {
+        None
+    };
     let rest = accounts.as_slice();
     let (signers, signer_count) = check_attesters(&st, rest)?;
 
@@ -315,8 +336,10 @@ fn submit_approved(program_id: &Address, accounts: &mut core::slice::Iter<Accoun
     }
 
     // The published receipt must hold exactly the attested witness, signed by
-    // the registered keys.
-    check_and_consume_receipt(program_id, vault, receipt, a, &digest, &keys, expected_policy, &signers, signer_count)?;
+    // the registered keys, and (if the vault has a verifier) its FN-DSA
+    // signature must verify over the preimage rebuilt above.
+    let pqc = verifier.map(|v| (v, &pre[..]));
+    check_and_consume_receipt(program_id, vault, receipt, a, &digest, &keys, expected_policy, &signers, signer_count, pqc)?;
 
     match a.action {
         Action::Withdraw { to, amount } => {
@@ -403,6 +426,7 @@ fn check_and_consume_receipt(
     policy_hash: [u8; 32],
     signers: &[[u8; 32]; MAX_ATTESTERS],
     signer_count: u8,
+    pqc: Option<(&AccountInfo, &[u8])>,
 ) -> ProgramResult {
     if receipt.owner != program_id || !receipt.is_writable {
         return Err(VaultError::BadReceipt.into());
@@ -445,6 +469,18 @@ fn check_and_consume_receipt(
     if w != a.witness_commitment {
         return Err(VaultError::WitnessMismatch.into());
     }
+    // The FN-DSA slot is the one signature checked on-chain. Its public key
+    // was bound to the registered key hash above and its signature to the
+    // witness commitment, so this verifies exactly the bytes the attesters
+    // vouched for, over the intent this program rebuilt itself. An invalid
+    // signature fails the verifier and with it the whole transaction, whatever
+    // the attesters signed.
+    if let Some((verifier, msg)) = pqc {
+        if keys[FN_DSA_SLOT].scheme != SLOT_SCHEME_IDS[FN_DSA_SLOT] {
+            return Err(VaultError::BadSlotSchemes.into());
+        }
+        verify_fn_dsa_on_chain(verifier, &payload[pk_range(FN_DSA_SLOT)], &payload[sig_range(FN_DSA_SLOT)], msg)?;
+    }
     // Seal it with everything a watcher needs to re-verify offline.
     let mut action = alloc_action(&a.action);
     rh.status = RECEIPT_CONSUMED;
@@ -462,6 +498,22 @@ fn check_and_consume_receipt(
     rh.signers = *signers;
     data[..ReceiptHeader::LEN].copy_from_slice(&rh.pack());
     Ok(())
+}
+
+/// CPI into the FN-DSA-512 verifier (no accounts; see
+/// `bunker_wire::fndsa_verify_ix_data`). It succeeds only for a valid
+/// signature. A failed CPI aborts the transaction, so the verifier's own
+/// custom error (`Examples.FnDsa512Verify`: 2 layout, 3 key, 4 signature
+/// encoding, 5 norm, 7 hash fuel) is what the client sees, from the verifier's
+/// program id in the logs.
+#[inline(never)]
+fn verify_fn_dsa_on_chain(verifier: &AccountInfo, pk: &[u8], sig: &[u8], msg: &[u8]) -> ProgramResult {
+    let ix = Instruction {
+        program_id: *verifier.key,
+        accounts: Vec::new(),
+        data: fndsa_verify_ix_data(pk, sig, PQC_SIGN_CTX, msg),
+    };
+    invoke(&ix, core::slice::from_ref(verifier))
 }
 
 fn alloc_action(a: &Action) -> Vec<u8> {

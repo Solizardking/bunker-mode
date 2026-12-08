@@ -239,7 +239,9 @@ let report = bunker_core::onchain::watcher_verify(&receipt_account_data)?;
 - **M distinct registered attesters co-signing**;
 - **publication of the full PQC public keys and signatures**, consistent with the registered key hashes and the attested witness commitment.
 
-**Not enforced: the PQC signatures themselves.** The program still cannot verify ML-DSA, FN-DSA or SLH-DSA. The published receipt is *consistent* (right keys, right commitment), but whether its signatures are *valid* is only checked off-chain: by each honest attester before co-signing, and by any watcher afterwards.
+**Enforced for one slot only: FN-DSA-512, through a pinned verifier.** A vault initialised with a `verifier` (a program id stored in `VaultAccount.verifier`, layout version 3) takes that program's account in `SubmitApproved`, after the destination and before the attesters, and calls it by CPI with `pk[897] ‖ sig[666] ‖ ctxLen ‖ ctx ‖ msg`. The public key and signature are the bytes bound by the key hash and witness commitment, the context is `ZOLANA-BUNKER-MODE-V1`, and the message is the intent preimage the program rebuilt itself, so a valid signature over anything else fails. A failed CPI aborts the transaction (the verifier's custom error, 4 for a malformed signature and 5 for a failed norm check, is what the client sees). The vault rejects any account other than the pinned, executable verifier with `BadVerifier`. Measured cost: 566k CU for a withdrawal, so the transaction must raise its compute budget (up to the 1.4M maximum). The verifier is lean-svm's certified `Examples.FnDsa512Verify`, differentially tested against the `fn-dsa-vrfy` crate; it is not built in this repository (tests take `FNDSA_VERIFIER_SO`).
+
+**Not enforced: the ML-DSA and SLH-DSA signatures.** The program still cannot verify them, and on a vault with no verifier it cannot verify FN-DSA either. The published receipt is *consistent* (right keys, right commitment), but whether its signatures are *valid* is only checked off-chain: by each honest attester before co-signing, and by any watcher afterwards.
 
 What that means in practice:
 
@@ -299,6 +301,8 @@ On-chain program (`programs/bunker-vault/tests/litesvm.rs`, LiteSVM 0.18.3, real
 | Tampered signature (witness mismatch), swapped public key (key-hash mismatch), receipt for a different intent digest | `tampered_receipt_bytes_rejected` |
 | Published bytes equal exactly what `bunker-pqc` verified; watcher re-verifies from raw account data; watcher catches tampered bytes | `published_bytes_match_and_watcher_reverifies` |
 | A colluding M-of-N quorum forging approvals succeeds on-chain but is flagged by the watcher (honest attesters refuse) | `colluding_quorum_is_detectable_not_prevented` |
+| With a verifier pinned, a forged or wrong-intent FN-DSA signature is rejected even with a full quorum; forged ML-DSA/SLH-DSA still land and are flagged (ignored tests, need `FNDSA_VERIFIER_SO`) | `verified_vault_rejects_forged_fn_dsa_even_with_full_quorum`, `verified_vault_rejects_a_valid_signature_over_a_different_intent`, `verified_vault_still_cannot_see_the_other_two_slots` |
+| Only the pinned executable verifier account is accepted; recovery path is verified too | `verified_vault_requires_the_pinned_verifier_account`, `verified_recovery_path_is_checked_too` |
 | Engage blocks withdraw and authority change without approval (operator frozen, swapped action, wrong policy, wrong destination, 2-of-3 refused); full path lands while engaged | `engage_blocks_withdraw_and_authority_change_without_approval` |
 | Approved operator change and slot rotation while engaged; old key rejected after rotation; wrong-scheme rotation refused | `approved_authority_changes_land_while_engaged` |
 | Disengage timelock (early by 1 s, exact boundary, frozen while pending) and both cancel paths | `disengage_timelock_enforced` |

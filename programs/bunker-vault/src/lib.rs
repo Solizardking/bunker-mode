@@ -21,12 +21,22 @@
 //!   last intent / witness hashes.
 //!
 //! ## What it does NOT do
-//! It does **not** verify ML-DSA, FN-DSA or SLH-DSA signatures. Those
-//! verifiers don't fit SBF (see `bunker-mode/MEASUREMENTS.md`). The M
-//! attesters verify them off-chain with `bunker-core` and publish the public
-//! keys and signatures in the receipt. A colluding quorum of M registered
-//! attesters can authorize any action that passes the binding checks; the
-//! program does not prevent that. This is a testnet prototype, not
+//! It does **not** verify ML-DSA or SLH-DSA signatures. Those verifiers
+//! don't fit SBF (see `bunker-mode/MEASUREMENTS.md`). The M attesters verify
+//! them off-chain with `bunker-core` and publish the public keys and
+//! signatures in the receipt.
+//!
+//! FN-DSA-512 (slot 1) is different: if the vault was initialised with a
+//! `verifier` program, `SubmitApproved` takes that program's account and
+//! calls it by CPI with the slot's public key, signature and the intent
+//! preimage the program rebuilt itself. An invalid signature fails the whole
+//! transaction. The verifier is a separate program (lean-svm's
+//! `Examples.FnDsa512Verify`); the vault only pins its address. A vault with
+//! no verifier behaves as before.
+//!
+//! Still, a colluding quorum of M registered attesters can authorize any
+//! action whose ML-DSA and SLH-DSA slots are forged, and, on a vault without
+//! a verifier, any action at all. This is a testnet prototype, not
 //! trustless post-quantum custody.
 #![allow(unexpected_cfgs)]
 extern crate alloc;
