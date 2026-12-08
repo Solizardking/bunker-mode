@@ -429,4 +429,8 @@ fn wire_sizes_match_pqc_crates() {
         assert_eq!(bunker_wire::SIG_LENS[i], s.sig_len());
         assert_eq!(bunker_wire::SLOT_SCHEME_IDS[i], *s as u8);
     }
+    // The context the vault hands to the on-chain FN-DSA verifier is the one every approval is signed under,
+    // and the slot it verifies is the FN-DSA one.
+    assert_eq!(bunker_wire::PQC_SIGN_CTX, bunker_pqc::BUNKER_CTX);
+    assert_eq!(SLOT_SCHEMES[bunker_wire::FN_DSA_SLOT], bunker_pqc::Scheme::FnDsa512);
 }

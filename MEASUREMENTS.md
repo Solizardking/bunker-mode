@@ -55,3 +55,15 @@ SBF allows 4,096 bytes per stack frame. cargo-build-sbf reported these functions
 | bunker_pqc::verify_fn_dsa_512 (fn-dsa-vrfy 0.4.0 inlined) | 6,464 |
 | bunker_pqc::verify_slh_dsa_sha2_128s (slh-dsa 0.2.0 inlined) | 16,064 |
 | module_lattice NTT matrix-mul iterator (ml-dsa) | 4,160 |
+
+## On-chain FN-DSA-512 via CPI (LiteSVM, local)
+
+`SubmitApproved` on a vault pinned to lean-svm's `Examples.FnDsa512Verify` (certified ELF, 10,872 bytes):
+
+| item | value |
+|---|---|
+| `SubmitApproved` withdrawal, 2-of-3 attesters, valid 3-of-3 PQC receipt | 565,757 CU, 698-byte tx (with a SetComputeUnitLimit instruction) |
+| verifier CPI instruction data | 1,564 + context + message bytes (fits the CPI limit, not a 1,232-byte tx) |
+| failure modes seen | custom 4 (malformed signature), custom 5 (norm check), `BadVerifier` (33) |
+
+Reproduce: build the verifier in lean-svm (`lake exe lean-svm build Examples.FnDsa512Verify Examples.FnDsa512Verify.entrypoint -o fndsa512_verify.so --certify`) and run `FNDSA_VERIFIER_SO=... cargo test --release -p bunker-vault --test litesvm -- --ignored --nocapture`. These tests are not part of CI.

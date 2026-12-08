@@ -12,14 +12,16 @@
 //!    intent digest, witness commitment and registered key hashes.
 //! 4. Watchers fetch the receipt account and run [`watcher_verify`].
 //!
-//! The program never verifies PQC signatures; steps 1 and 4 do.
+//! The program does not verify ML-DSA or SLH-DSA signatures; steps 1 and 4 do.
+//! It does verify the FN-DSA-512 signature itself, by CPI to a verifier
+//! program, if the vault was initialised with one (see [`init_params_with_verifier`]).
 
 use crate::{verify_quorum, witness_commitment, Approval, BunkerError, Hash, Intent, Policy, Pubkey, Vault};
 use alloc::vec::Vec;
 use bunker_pqc::{verify, Scheme, BUNKER_CTX, SLOT_SCHEMES};
 use bunker_wire::{
     intent_preimage, key_hash_preimage, pk_range, policy_preimage, sig_range, Approved, InitParams, KeyRef, ReceiptHeader,
-    VaultInstruction, WireError, PAYLOAD_LEN, RECEIPT_CONSUMED, RECEIPT_SEED,
+    VaultInstruction, WireError, NO_VERIFIER, PAYLOAD_LEN, RECEIPT_CONSUMED, RECEIPT_SEED,
 };
 use sha2::{Digest, Sha256};
 
@@ -91,12 +93,20 @@ pub fn receipt_chunks(payload: &[u8], chunk: usize) -> Vec<Vec<u8>> {
 /// `Initialize` parameters for an on-chain vault mirroring `vault`'s config.
 /// `vault.vault_id()` must be the PDA derived from `vault_seed`.
 pub fn init_params(vault: &Vault, vault_seed: Hash) -> InitParams {
+    init_params_with_verifier(vault, vault_seed, NO_VERIFIER)
+}
+
+/// [`init_params`] for a vault that checks its FN-DSA-512 slot on-chain by
+/// calling `verifier` (the program id of the lean-svm `FnDsa512Verify`
+/// program) on every `SubmitApproved`. The choice is permanent for the vault.
+pub fn init_params_with_verifier(vault: &Vault, vault_seed: Hash, verifier: Pubkey) -> InitParams {
     let c = vault.config();
     InitParams {
         vault_seed,
         chain_id: c.chain_id,
         attesters: c.attesters,
         operator: c.operator,
+        verifier,
         primary: c.primary.key_refs(),
         recovery: c.recovery.key_refs(),
         disengage_delay: c.disengage_delay,
