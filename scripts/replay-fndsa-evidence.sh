@@ -39,5 +39,5 @@ test "$actual_hash" = "$expected_hash"
 cd "$root"
 # The existing verified_* cases are ignored by ordinary CI; require their execution.
 FNDSA_VERIFIER_SO="$elf" cargo test --release --locked -p bunker-vault --test litesvm verified_ -- --ignored --nocapture 2>&1 | tee "$out/litesvm.log"
-grep -Eq 'test result: ok\. 6 passed; 0 failed; 0 ignored' "$out/litesvm.log"
+grep -Eq 'test result: ok\. 7 passed; 0 failed; 0 ignored' "$out/litesvm.log"
 printf '%s\n' 'LOCAL REPLAY ONLY; inspect compiler and test logs; no independent certification.' | tee "$out/result.txt"
