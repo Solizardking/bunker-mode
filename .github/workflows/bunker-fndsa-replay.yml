@@ -1,0 +1,52 @@
+name: Bunker FN-DSA replay
+
+"on":
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/bunker-fndsa-replay.yml'
+      - 'scripts/replay-fndsa-evidence.sh'
+      - 'programs/bunker-vault/**'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Solizardking/lean-svm
+          ref: f55fdf8459abdfc9fa30a6e44dd2fc4aeae5582c
+          path: .reference/lean-svm
+          persist-credentials: false
+      - name: Install pinned build toolchains
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSLo /tmp/elan.tar.gz https://github.com/leanprover/elan/releases/download/v4.1.2/elan-x86_64-unknown-linux-gnu.tar.gz
+          tar -xzf /tmp/elan.tar.gz -C /tmp elan-init
+          /tmp/elan-init -y --no-modify-path --default-toolchain leanprover/lean4:v4.36.0
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup override set 1.100.0
+          cargo install cargo-build-sbf --version 4.4.0 --locked
+      - name: Rebuild reference ELF and run vault checks
+        env:
+          SBF_TOOLS_VERSION: v1.57
+        run: bash scripts/replay-fndsa-evidence.sh .reference/lean-svm "$RUNNER_TEMP/bunker-fndsa"
+      - name: Retain replay logs (including failures)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bunker-fndsa-replay-evidence
+          path: ${{ runner.temp }}/bunker-fndsa/*.*
+          if-no-files-found: warn
+          retention-days: 14
