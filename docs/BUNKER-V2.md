@@ -9,15 +9,32 @@
 
 V1 delegates FN-DSA to a configured program, but does not require that verifier and still relies on classical attesters for the other two slots. A program ID alone is not a binary-identity guarantee. The current prototype has no release authorization.
 
+## Flagship milestone M1 — single-verifier evidence chain
+
+The research claim is a checkable chain from Lean specification to verifier binary to vault authorization decision. Retain the existing classical attester quorum and the other off-chain scheme checks throughout M1. Do not claim trustless PQ custody, three-scheme on-chain enforcement, or production correctness.
+
+Sequence: exact-head local reproduction and test evidence; reviewed devnet-only plan; isolated devnet deployment using disposable test keys and devnet SOL only; finalized readback of program identities and executable evidence; independent HADES replay; owner review. M1 is not accepted until the independent receipt covers the exact evidence subject. No mainnet deployment or real funds are permitted.
+
+| Acceptance case | Expected outcome |
+|---|---|
+| Valid vault-bound FN-DSA authorization with required attesters | Accepted; exactly the intended state transition |
+| Missing FN-DSA authorization | Rejected; protected vault state unchanged |
+| Invalid or mismatched authorization | Rejected; protected vault state unchanged |
+| Replayed authorization | Rejected; protected vault state unchanged |
+
+For each case retain the network identity, vault and verifier program identities, finalized transaction outcome, before/after vault data digest, nonce, policy epoch, custody balance, and relevant receipt state. Compare the protected vault state, not the fee payer balance: failed transactions may still incur fees. Record whether a rejection was by the vault, verifier, or runtime; a client-side refusal alone does not establish on-chain rejection. Record exact build source, toolchain, compiler evidence, raw ELF digest, deployed ProgramData evidence (including loader format/padding), and upgrade authority. A program ID alone does not establish executable correspondence. Do not conflate a successful CPI with full mathematical refinement.
+
+HADES must reproduce from a separately controlled environment and independently check the finalized evidence, report mismatches and residual assumptions, and return an authenticated receipt bound to the exact source, verifier and vault evidence. A locally generated receipt or an unexecuted checklist does not meet this gate. Defer additional scheme implementation and attester removal until M1 is reviewed.
+
 ## Proposed architecture
 
 Separate the authorization policy from evidence/attestation. A future V2 profile must fail closed if any required verifier or its approved identity is unavailable. No implicit migration from V1; distinct versioned policy, explicit owner review, and offline synthetic test environments only. Keep the existing state machine, timelocks, recovery and receipt semantics as research targets.
 
 Phase A: reproduce the existing optional FN-DSA CPI integration against the exact reference ELF. Specify a new profile requiring FN-DSA for protected transitions; do not claim all-three enforcement. Review every authority-changing path, including recovery, migration and operator policy, before enabling even a test profile.
 
-Phase B: research stack-safe ML-DSA-65 and SLH-DSA-SHA2-128s verification with conservative resource budgets. Any alternative parameter set is a separate policy requiring a documented compatibility and security review. Preserve three independent scheme slots; attesters and watchers may provide evidence, but cannot replace required cryptographic authorization.
+Phase B (after M1 HADES review): research stack-safe ML-DSA-65 and SLH-DSA-SHA2-128s verification with conservative resource budgets. Any alternative parameter set is a separate policy requiring a documented compatibility and security review. Preserve three independent scheme slots; attesters and watchers may provide evidence, but cannot replace required cryptographic authorization.
 
-Phase C: investigate Vector as an optional interoperability layer; establish compatibility, upgrade trust, canonical transaction binding, and independent source-to-executable correspondence before any adoption. No Vector deployment is required for Phase A.
+Phase C (secondary to M1): investigate Vector as an optional interoperability layer; establish compatibility, upgrade trust, canonical transaction binding, and independent source-to-executable correspondence before any adoption. No Vector deployment is required for Phase A.
 
 ## Proof and evidence gates
 
@@ -39,4 +56,4 @@ Run `bash scripts/replay-fndsa-evidence.sh /path/to/clean/lean-svm-checkout /pat
 
 ## Release boundary
 
-Research only. No new deployed program, funding, signing, migration, production enablement, or custody claim. Existing V1 behavior remains unchanged.
+Research only. This PR does not deploy a program, fund or sign transactions, migrate custody, enable production, or certify custody. A separate reviewed devnet-only execution step is required for M1. Existing V1 behavior remains unchanged.
