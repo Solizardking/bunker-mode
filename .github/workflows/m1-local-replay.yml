@@ -50,8 +50,8 @@ jobs:
         run: |
           set -euo pipefail
           # Separate the checkout and output from the Bunker source tree.
-          git -C upstream clone --no-local --no-hardlinks . "$RUNNER_TEMP/lean-svm"
-          git -C "$RUNNER_TEMP/lean-svm" checkout --detach f55fdf8459abdfc9fa30a6e44dd2fc4aeae5582c
+          mv upstream "$RUNNER_TEMP/lean-svm"
+          test "$(git -C "$RUNNER_TEMP/lean-svm" rev-parse HEAD)" = f55fdf8459abdfc9fa30a6e44dd2fc4aeae5582c
           bash scripts/replay-fndsa-evidence.sh "$RUNNER_TEMP/lean-svm" "$RUNNER_TEMP/m1-evidence"
       - name: Hash retained evidence
         if: always()
