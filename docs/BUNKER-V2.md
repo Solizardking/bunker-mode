@@ -52,11 +52,13 @@ Compiler certification is not full cryptographic or executable correctness: PR #
 
 ## Automated local replay
 
-The M1 local verifier replay workflow checks out the pinned source, builds the verifier, requires the reference digest and six existing integration tests, and retains checksummed evidence. CI is not independent HADES verification or devnet acceptance. Partial or failed output is diagnostic only. The workflow has not yet passed.
+The M1 local verifier replay workflow checks out the pinned source, builds the verifier, requires the reference digest and eight verifier-backed integration tests, and retains checksummed evidence. CI is not independent HADES verification or devnet acceptance. Partial or failed output is diagnostic only. The workflow has not yet passed.
 
 ## Local replay
 
 Run `bash scripts/replay-fndsa-evidence.sh /path/to/clean/lean-svm-checkout /path/to/new/evidence-dir` from a trusted local environment with Lean 4.36.0 and the existing Bunker Rust/SBF tooling installed. Inspect the pinned upstream source before running it. The script checks the source and toolchain, builds and verifies the reference digest, and runs existing ignored local tests. No wallet, RPC, devnet or mainnet operations are needed. The script has not yet been independently executed. Do not substitute a different ELF if the digest mismatches; investigate and record the mismatch.
+
+The [M1 devnet preflight](BUNKER-M1-DEVNET-PREFLIGHT.md) records the review and measurement checklist; it does not authorize execution.
 
 ## Release boundary
 
