@@ -10,6 +10,7 @@ members = [
     "crates/bunker-core",
     "programs/pqc-verify-bench",
     "crates/bunker-bench",
+    "crates/bunker-wasm",
 ]
 
 [workspace.package]

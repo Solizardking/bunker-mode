@@ -333,3 +333,14 @@ On-chain program (`programs/bunker-vault/tests/litesvm.rs`, LiteSVM 0.18.3, real
 4. **Stack-safe FN-DSA in SBF.** Work upstream on heap buffers in `fn-dsa-vrfy`, then measure real CU.
 5. **Known-answer vectors and proof of possession** at registration and rotation.
 6. **Hybrid rule and Bunker spend policy** (limits, allowlists), then an external review before anything holds real value.
+
+## Browser wallet signer (`crates/bunker-wasm`, experimental)
+
+`bunker-wasm` exposes slot key derivation, signing under `ZOLANA-BUNKER-MODE-V1`, verification, key hashes, the policy hash and the intent preimage as a WebAssembly module with a plain C ABI and no imports. The Clawd Connect Chrome extension uses it for an opt-in, experimental Bunker Mode.
+
+- **Derivation.** Each slot key comes from a 32-byte slot seed through `SHA-256("ZOLANA-BUNKER-SLOT-KDF-V1" || scheme || label || seed)` (`bunker-pqc`, feature `seeded`). The extension derives the three slot seeds from its BIP39 seed with HMAC-SHA256 and a key version, so the recovery phrase restores the keyset and a new key version rotates all three keys.
+- **Entropy.** The module has no RNG. FN-DSA signing is seeded from 32 bytes the host draws from `crypto.getRandomValues` for every signature; ML-DSA-65 and SLH-DSA sign deterministically.
+- **Weaker than the design target.** One browser profile holds all three slot seeds. That keeps the scheme diversity (two lattice families plus a hash-based scheme) but drops the separate-device property the 3-of-3 policy is meant to give: malware on that one machine can sign with all three slots. For real holdings each slot belongs on a separate offline device.
+- **Not constant-time.** FN-DSA signing uses floating-point Gaussian sampling, and nothing about wasm in a browser makes timing guarantees.
+- **Scope.** Signing an intent is not a Solana transaction. Accounts, fees, the operator and the attesters stay Ed25519, as in the trust model at the top of the README. Devnet and test chain only.
+- **Vectors.** `cargo run -p bunker-wasm --example vectors` prints the public-key hashes, key hashes, policy hash and a withdraw preimage for fixed seeds. The extension's tests assert the same values.

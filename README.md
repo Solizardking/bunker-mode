@@ -24,17 +24,26 @@ Design, measurements, layouts, costs, and remaining gaps: [`docs/BUNKER-MODE.md`
 - **`crates/bunker-core`** (`no_std`): a 3-of-3 quorum where each slot uses a different scheme, the signed-intent format, the bunker / timelocked-disengage / timelocked-recovery state machine, and `onchain` helpers (including `watcher_verify`).
 - **`crates/bunker-wire`**: shared byte formats (intent and policy preimages, instructions, vault and receipt layouts).
 - **`programs/bunker-vault`**: on-chain vault. It enforces the state machine, timelocks, counter, expiry and hash bindings. It requires M-of-N Ed25519 attesters to co-sign every 3-of-3 approval, and it publishes the full PQC public keys and signatures in a receipt PDA. It does **not** verify PQC itself.
+- **`crates/bunker-wasm`**: the same key derivation, signing and intent encoding as a plain C-ABI WebAssembly module (no imports, no RNG of its own) for browser wallets. The host passes 32-byte slot seeds and fresh randomness in; only public data comes back. `bunker-pqc`'s `seeded` feature holds the deterministic derivation it uses. Used by the Clawd Connect extension's experimental Bunker Mode.
 - **`programs/pqc-verify-bench`** and **`crates/bunker-bench`**: SBF and LiteSVM measurements, written to [`MEASUREMENTS.md`](MEASUREMENTS.md). Measurement only; not a vault.
 
 ## Build, test, run
 
 ```sh
-cargo test --workspace --release --locked   # 18 model + 4 scheme + 2 wire + 14 LiteSVM tests
+cargo test --workspace --release --locked   # model, scheme (signer + seeded), wire, wasm-ABI and LiteSVM vault tests
+# (6 LiteSVM tests are #[ignore]d unless FNDSA_VERIFIER_SO points at a built verifier)
 # LiteSVM vault tests need cargo-build-sbf 4.4.0 and platform-tools v1.57
 # (CI installs them; locally: cargo install cargo-build-sbf --version 4.4.0 --locked)
 cargo-build-sbf --manifest-path programs/pqc-verify-bench/Cargo.toml   # shows the frame-size errors
 cargo run -p bunker-bench --release                                    # sizes, timings, staging math, LiteSVM results
+
+# Browser wasm (no imports) and cross-language test vectors
+rustup target add wasm32-unknown-unknown
+cargo build --release --locked -p bunker-wasm --target wasm32-unknown-unknown
+cargo run --release --locked -p bunker-wasm --example vectors
 ```
+
+Toolchain: the Solana crates pinned in `Cargo.lock` need rustc 1.97.1 or newer (CI uses 1.100.0).
 
 `Cargo.lock` is committed to pin the exact crypto crate versions. Test keys are generated at runtime and never written to disk. Never commit key material, `target/`, `.so` files, or program keypairs.
 

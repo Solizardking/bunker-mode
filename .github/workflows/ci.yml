@@ -49,3 +49,12 @@ jobs:
           command -v cargo-build-sbf >/dev/null \
             || { echo "cargo-build-sbf is required for LiteSVM vault tests" >&2; exit 1; }
           cargo test --workspace --release --locked
+
+      - name: Build browser wasm (bunker-wasm) and check it has no imports
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build --release --locked -p bunker-wasm --target wasm32-unknown-unknown
+          W=target/wasm32-unknown-unknown/release/bunker_wasm.wasm
+          sha256sum "$W"
+          node -e 'const m=new WebAssembly.Module(require("fs").readFileSync(process.argv[1])); const i=WebAssembly.Module.imports(m); if(i.length){console.error("unexpected wasm imports",i);process.exit(1)}' "$W"
+          cargo run --release --locked -p bunker-wasm --example vectors
