@@ -58,3 +58,7 @@ All dependencies are published crates pinned in `Cargo.toml` / `Cargo.lock`; the
 ## Licence
 
 Apache-2.0, as declared by the original workspace. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+### CLAWD proprietary licensing proposal
+
+See [LICENSE.me](LICENSE.me) for the proposed CLAWD Sovereign License v1.0 (CSL-1.0), intended to reserve commercial rights in separately identified original CLAWD material. The proposal does not change existing Apache-2.0 grants, third-party terms, or the workspace license. No existing file is reclassified by this notice. Adoption requires documented rights-holder approval and a file-level ownership and license inventory. Until then the existing license remains in force. Commercial permissions for future proprietary material must be obtained in writing from its rights holder.
