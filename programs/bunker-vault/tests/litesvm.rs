@@ -966,6 +966,42 @@ fn verified_recovery_path_is_checked_too() {
 }
 
 #[test]
+#[ignore = "needs exact FNDSA_VERIFIER_SO"]
+fn verified_vault_rejects_missing_fn_dsa_without_changing_accounts() {
+    let mut e = env_verified();
+    let destination = Address::new_unique();
+    let p = e.prepare(false, Action::Withdraw { to: destination.to_bytes(), amount: SOL });
+    e.open_receipt(&p.a).unwrap();
+    let receipt = e.receipt_addr(&p.a);
+    // Only write up to (but not including) the FN-DSA signature. The receipt
+    // protocol writes sequentially, so later bytes are also still absent.
+    let prefix = &p.payload[..bunker_wire::sig_range(1).start];
+    for data in onchain::receipt_chunks(prefix, CHUNK) {
+        e.write_chunk(receipt, data, None).unwrap();
+    }
+    let before = [e.vault, destination, receipt].map(|key| e.svm.get_account(&key));
+    assert_eq!(code(&e.submit(&p.a, Some(destination))), err(VaultError::ReceiptIncomplete));
+    let after = [e.vault, destination, receipt].map(|key| e.svm.get_account(&key));
+    assert_eq!(after, before, "rejection changed vault, destination, or receipt");
+}
+
+#[test]
+#[ignore = "needs exact FNDSA_VERIFIER_SO"]
+fn verified_vault_rejects_replay_without_changing_accounts() {
+    let mut e = env_verified();
+    let destination = Address::new_unique();
+    let p = e.prepare(false, Action::Withdraw { to: destination.to_bytes(), amount: SOL });
+    e.publish(&p);
+    e.submit(&p.a, Some(destination)).expect("first approval lands");
+    let receipt = e.receipt_addr(&p.a);
+    let before = [e.vault, destination, receipt].map(|key| e.svm.get_account(&key).unwrap());
+    assert_eq!(e.state().next_nonce, 1);
+    assert_eq!(code(&e.submit(&p.a, Some(destination))), err(VaultError::BadNonce));
+    let after = [e.vault, destination, receipt].map(|key| e.svm.get_account(&key).unwrap());
+    assert_eq!(after, before, "rejected replay changed vault, destination, or receipt");
+}
+
+#[test]
 fn initialize_rejects_verifier_equal_to_program_and_stores_pinned_one() {
     let mut e = env();
     let payer = e.payer.insecure_clone();

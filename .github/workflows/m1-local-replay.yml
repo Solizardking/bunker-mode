@@ -1,0 +1,71 @@
+name: M1 local verifier replay
+"on":
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/m1-local-replay.yml'
+      - 'scripts/replay-fndsa-evidence.sh'
+      - 'programs/bunker-vault/**'
+      - 'crates/**'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Solizardking/lean-svm
+          ref: f55fdf8459abdfc9fa30a6e44dd2fc4aeae5582c
+          path: upstream
+          persist-credentials: false
+      - name: Install Lean launcher
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Install compiler platform tools
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/platform-tools"
+          curl -fsSL https://github.com/anza-xyz/platform-tools/releases/download/v1.58/platform-tools-linux-x86_64.tar.bz2 | tar xj -C "$RUNNER_TEMP/platform-tools"
+          echo "SOLANA_TOOLS=$RUNNER_TEMP/platform-tools" >> "$GITHUB_ENV"
+      - name: Install Bunker Rust and SBF tools
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup default 1.100.0
+          cargo install cargo-build-sbf --version 4.4.0 --locked --force
+          cargo-build-sbf --version
+      - name: Replay exact verifier and local integration
+        env:
+          SBF_TOOLS_VERSION: v1.57
+        run: |
+          set -euo pipefail
+          # Separate the checkout and output from the Bunker source tree.
+          mv upstream "$RUNNER_TEMP/lean-svm"
+          test "$(git -C "$RUNNER_TEMP/lean-svm" rev-parse HEAD)" = f55fdf8459abdfc9fa30a6e44dd2fc4aeae5582c
+          bash scripts/replay-fndsa-evidence.sh "$RUNNER_TEMP/lean-svm" "$RUNNER_TEMP/m1-evidence"
+      - name: Hash retained evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -d "$RUNNER_TEMP/m1-evidence" ]; then
+            cd "$RUNNER_TEMP/m1-evidence"
+            find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: m1-local-replay-${{ github.sha }}
+          path: ${{ runner.temp }}/m1-evidence/
+          if-no-files-found: warn
+          retention-days: 30

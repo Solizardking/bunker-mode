@@ -14,7 +14,7 @@ Verify the vault program as Rust built with `target_os = "solana"`, the `process
 
 - **Assumed contracts.** The bodies of `ml-dsa`, `fn-dsa`, `fn-dsa-vrfy`, and `slh-dsa` are assumed contracts, not proof targets. `verify` returns `Ok(())` only when that scheme's maintained crate would accept the public key, message, context, and signature, and returns `Err` otherwise. `check_public_key` returns `Ok(())` only when the maintained crate would accept the bytes as a public key of that scheme. State-machine requirements call these functions. They do not unfold those crate bodies. A signature check accepts only when the maintained crate would.
 - **Out of scope.** sBPF stack, heap, and bytecode layout. Equivalence of the deployed `.so` to this Rust. SPL token custody. Closing a receipt. An Ed25519-AND-PQC hybrid. Spend limits. Stopping a colluding attester quorum.
-- **Runtime assumptions.** Solana syscalls used by `process` — the Clock sysvar, SHA-256 (`solana_sha256_hasher`), program-derived addresses, and cross-program invocation into the System program — behave as the Solana runtime's assumed contracts. Log output is discarded. Programs invoked through CPI are not verified.
+- **Runtime assumptions.** Solana syscalls used by `process` — the Clock sysvar, SHA-256 (`solana_sha256_hasher`), program-derived addresses, and cross-program invocation into the System program — behave as the Solana runtime's assumed contracts. Log output is discarded. Programs invoked through CPI are not verified. For the optional FN-DSA verifier, CPI success is an assumed interface result, not a proof of signature validity or executable identity. R6 is a runtime-transaction atomicity requirement; a raw host call without rollback is a separate model.
 - **Not reached.** `bunker-bench` and `pqc-verify-bench` are measurement tools. No requirement reaches them. Say so in the boundary.
 
 ## Requested evidence
@@ -27,8 +27,8 @@ For each requirement, report proved or refuted.
 
 ## Non-claims
 
-- **N1. The program does not verify PQC.** `process` does not verify ML-DSA, FN-DSA, or SLH-DSA. It does not call `verify` or `check_public_key`. Off-chain code in `bunker-core` (`verify_quorum`) does. Do not report a proof that the vault program checked a post-quantum signature.
-- **N2. A colluding M-of-N attester set is not prevented.** If M distinct registered attesters co-sign `VaultInstruction::SubmitApproved` and the receipt bindings match, `process` applies the action even when the published signatures would fail `verify`. That is the threat the receipt records. It is not a bug in these requirements.
+- **N1. Conditional verification only.** `process` never verifies ML-DSA or SLH-DSA; it delegates slot 1 FN-DSA verification to a pinned executable program via CPI when `VaultAccount.verifier != NO_VERIFIER`. With no verifier, all three checks are off-chain. CPI success alone does not establish cryptographic correctness or verifier binary identity.
+- **N2. A colluding M-of-N attester set is not prevented.** If M distinct registered attesters co-sign `VaultInstruction::SubmitApproved` and the receipt bindings match, `process` may apply the action when the published ML-DSA or SLH-DSA signatures would fail `verify`, and when FN-DSA would fail if no verifier is configured. With a pinned, correct FN-DSA verifier, that slot must pass. That is the threat the receipt records. It is not a bug in these requirements.
 
 ## R1. 3-of-3 quorum
 
@@ -84,7 +84,7 @@ For each requirement, report proved or refuted.
 
 **Preconditions.** The vault account `unpack`s as a `VaultAccount` owned by the program. `AttesterSet::threshold` is M and `AttesterSet::count` is N, with `1 <= M <= N <= 5`. The receipt account is the PDA the program derives for this vault, nonce, and witness commitment.
 
-**Requirement.** `process` applies `SubmitApproved` only if at least M of the trailing accounts are transaction signers, their keys are distinct and members of `VaultAccount::attesters`, and the receipt is fully written (`written` covers the payload) with public-key hashes matching the policy's `key_hash_preimage` values and a witness commitment matching the published signatures. A missing signer, a duplicate signer, an unknown signer, a short receipt, a mismatched key hash, or a mismatched witness commitment makes `process` return `Err` and leave the vault's `next_nonce` and `state` unchanged. The program still does not verify the post-quantum signatures in that payload (N1).
+**Requirement.** `process` applies `SubmitApproved` only if at least M of the trailing accounts are transaction signers, their keys are distinct and members of `VaultAccount::attesters`, and the receipt is fully written (`written` covers the payload) with public-key hashes matching the policy's `key_hash_preimage` values and a witness commitment matching the published signatures. A missing signer, a duplicate signer, an unknown signer, a short receipt, a mismatched key hash, or a mismatched witness commitment makes `process` return `Err` and leave the vault's `next_nonce` and `state` unchanged. ML-DSA and SLH-DSA remain off-chain; FN-DSA is conditional on the configured verifier (N1, R9).
 
 ## R8. Intent and policy preimages bind every field
 
@@ -93,3 +93,11 @@ For each requirement, report proved or refuted.
 **Preconditions.** Inputs are in-range values of the named types. For `pack` / `unpack`, the buffer length is the length that `pack` writes (`VaultAccount::LEN` for a vault account).
 
 **Requirement.** `intent_preimage` changes if any of chain id, vault, key version, nonce, expiry, or action changes. `Intent::signing_bytes` is that preimage. `policy_preimage` changes if the key version or any of the three key refs changes. `key_hash_preimage` changes if the scheme id or the public-key bytes change. `VaultInstruction::unpack` of `pack` output returns the same instruction, and `VaultAccount::unpack` of `pack` output returns the same account. A truncated or trailing-length buffer is an error from `unpack`.
+
+## R9. Conditional FN-DSA delegation (current V1)
+
+**Functions and types.** `submit_approved`, `check_and_consume_receipt`, `verify_fn_dsa_on_chain`, `VaultAccount.verifier`, `NO_VERIFIER`.
+
+**Requirement.** For a successful approval with a nonzero verifier, the supplied executable must match the stored program ID and the CPI must succeed for the registered policy's slot-1 public key, receipt signature, domain context and reconstructed intent. This includes recovery-policy approvals. A rejected CPI must leave all transaction state unchanged under Solana rollback semantics. The no-verifier legacy path is explicitly not PQ-enforced. Establish these claims only relative to the assumed CPI contract; verifier implementation, upgrade authority, binary identity and full runtime correspondence are separate obligations.
+
+**Status:** unproved; see [V2 research design](docs/BUNKER-V2.md).

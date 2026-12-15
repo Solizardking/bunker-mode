@@ -23,15 +23,19 @@ Design, measurements, layouts, costs, and remaining gaps: [`docs/BUNKER-MODE.md`
 - **`crates/bunker-pqc`**: verifies ML-DSA-65, FN-DSA-512 (pre-standard), and SLH-DSA-SHA2-128s. Length checks, context binding and error mapping only; all cryptography comes from maintained crates.
 - **`crates/bunker-core`** (`no_std`): a 3-of-3 quorum where each slot uses a different scheme, the signed-intent format, the bunker / timelocked-disengage / timelocked-recovery state machine, and `onchain` helpers (including `watcher_verify`).
 - **`crates/bunker-wire`**: shared byte formats (intent and policy preimages, instructions, vault and receipt layouts).
-- **`programs/bunker-vault`**: on-chain vault. It enforces the state machine, timelocks, counter, expiry and hash bindings. It requires M-of-N Ed25519 attesters to co-sign every 3-of-3 approval, and it publishes the full PQC public keys and signatures in a receipt PDA. It does **not** verify PQC itself.
+- **`programs/bunker-vault`**: on-chain vault. It enforces the state machine, timelocks, counter, expiry and hash bindings. It requires M-of-N Ed25519 attesters to co-sign every 3-of-3 approval, and it publishes the full PQC public keys and signatures in a receipt PDA. It delegates FN-DSA-512 to the optional pinned verifier via CPI; it never verifies ML-DSA or SLH-DSA on chain.
 - **`crates/bunker-wasm`**: the same key derivation, signing and intent encoding as a plain C-ABI WebAssembly module (no imports, no RNG of its own) for browser wallets. The host passes 32-byte slot seeds and fresh randomness in; only public data comes back. `bunker-pqc`'s `seeded` feature holds the deterministic derivation it uses. Used by the Clawd Connect extension's experimental Bunker Mode.
 - **`programs/pqc-verify-bench`** and **`crates/bunker-bench`**: SBF and LiteSVM measurements, written to [`MEASUREMENTS.md`](MEASUREMENTS.md). Measurement only; not a vault.
+
+## V2 research
+
+See [Bunker Mode V2](docs/BUNKER-V2.md) for the pinned FN-DSA evidence replay and proposed mandatory authorization profile. No runtime changes or release claims are made by this research.
 
 ## Build, test, run
 
 ```sh
 cargo test --workspace --release --locked   # model, scheme (signer + seeded), wire, wasm-ABI and LiteSVM vault tests
-# (6 LiteSVM tests are #[ignore]d unless FNDSA_VERIFIER_SO points at a built verifier)
+# (8 LiteSVM tests are #[ignore]d unless FNDSA_VERIFIER_SO points at a built verifier)
 # LiteSVM vault tests need cargo-build-sbf 4.4.0 and platform-tools v1.57
 # (CI installs them; locally: cargo install cargo-build-sbf --version 4.4.0 --locked)
 cargo-build-sbf --manifest-path programs/pqc-verify-bench/Cargo.toml   # shows the frame-size errors
