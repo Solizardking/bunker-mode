@@ -30,6 +30,11 @@
 #[cfg(any(feature = "signer", test))]
 pub mod signer;
 
+/// Seeded key derivation and signing with host-supplied entropy (browser /
+/// wasm hosts). Not enabled by on-chain programs.
+#[cfg(any(feature = "seeded", test))]
+pub mod seeded;
+
 /// FIPS 204/205 context string and FN-DSA domain context used for every
 /// Bunker Mode approval. Versioned so a future encoding can't be confused
 /// with this one.
