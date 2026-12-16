@@ -6,6 +6,11 @@ A 3-of-3 post-quantum cold-storage policy with an enforced bunker state machine,
 
 > **Origin:** standalone copy of [`bunker-mode/`](https://github.com/8bitsats/SolanaFork/tree/b4567333444d1bf5035f9ad99db390bcf9f8073f/bunker-mode) plus [`docs/BUNKER-MODE.md`](https://github.com/8bitsats/SolanaFork/blob/b4567333444d1bf5035f9ad99db390bcf9f8073f/docs/BUNKER-MODE.md) from [SolanaFork](https://github.com/8bitsats/SolanaFork) main `b4567333`, including [PR #48](https://github.com/8bitsats/SolanaFork/pull/48), [PR #49](https://github.com/8bitsats/SolanaFork/pull/49), and [PR #51](https://github.com/8bitsats/SolanaFork/pull/51). See [NOTICE](NOTICE).
 
+## Related projects
+
+- **[Bunkr](https://github.com/Solizardking/bunkr)** (live testnet app: https://bunkr-i6h0.onrender.com) is a *different* project that shares the "Bunker Mode" name: a static web app for Squads v4 multisigs on Clawd Chain. It has no post-quantum features and does not use this workspace.
+- **[clawd-chain-sdk](https://github.com/Solizardking/clawd-chain-sdk)** holds the Clawd Chain SDK and the post-quantum key registry; see its [docs/BUNKER-MODE.md](https://github.com/Solizardking/clawd-chain-sdk/blob/main/docs/BUNKER-MODE.md) for how the pieces relate and its roadmap for the Clawd Connect wallet status.
+
 ## Trust model (read this first)
 
 This is **not trustless post-quantum custody.** In particular:
