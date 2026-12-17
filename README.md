@@ -6,6 +6,24 @@ A 3-of-3 post-quantum cold-storage policy with an enforced bunker state machine,
 
 > **Origin:** standalone copy of [`bunker-mode/`](https://github.com/8bitsats/SolanaFork/tree/b4567333444d1bf5035f9ad99db390bcf9f8073f/bunker-mode) plus [`docs/BUNKER-MODE.md`](https://github.com/8bitsats/SolanaFork/blob/b4567333444d1bf5035f9ad99db390bcf9f8073f/docs/BUNKER-MODE.md) from [SolanaFork](https://github.com/8bitsats/SolanaFork) main `b4567333`, including [PR #48](https://github.com/8bitsats/SolanaFork/pull/48), [PR #49](https://github.com/8bitsats/SolanaFork/pull/49), and [PR #51](https://github.com/8bitsats/SolanaFork/pull/51). See [NOTICE](NOTICE).
 
+## Clawd Connect wallet integration
+
+[Clawd Connect](https://wallet.lean.trading) is a separate self-custodial Chrome wallet for Solana. Its approval sheet shows the estimated SOL/token changes and signer accounts before signing. The extension keeps wallet keys encrypted locally. See the [wallet repository](https://github.com/Solizardking/clawd-wallet) and the [Chrome Web Store listing](https://chromewebstore.google.com/detail/cjbmphklccfleaejppplpekiolgjgjgn).
+
+**Bunker Mode in Clawd Connect 0.7.0** is optional, off by default, and limited to Solana devnet and the Clawd test chain. In **Settings → Bunker Mode**, the wallet derives one key per scheme from the recovery phrase:
+
+| Slot | Scheme |
+| --- | --- |
+| 0 | ML-DSA-65 (FIPS 204) |
+| 1 | FN-DSA-512 (pre-standard draft) |
+| 2 | SLH-DSA-SHA2-128s (FIPS 205) |
+
+Connected dApps can use the `clawd:bunker` Wallet Standard feature or the `window.solana` methods `bunkerGetKeyset()` and `bunkerSignIntent(intent)`. Every Bunker signing request requires explicit approval and is never auto-approved. The wallet checks all three signatures locally before returning them. The extension's [WASM provenance record](https://github.com/Solizardking/clawd-wallet/blob/main/public/bunker/PROVENANCE.md) identifies the exact source commit, binary SHA-256, toolchain and ABI; this repository's current `main` is not a substitute for that pin.
+
+This is a signing integration, not evidence of a deployed or audited vault from this repository. All three keys live in one browser profile, not on independent devices. Ordinary Solana accounts and network fees still use Ed25519. The prototype vault still relies on Ed25519 attesters and only checks FN-DSA on-chain when a verifier is configured; ML-DSA and SLH-DSA checks are off-chain. See the [trust model](#trust-model-read-this-first). Do not use the prototype to safeguard real funds.
+
+The wallet's separate **Privacy Rings** feature detects confidential deposits on mainnet with a user-provided Helius API key. It is off by default, read-only, does not credit deposits, and is not part of Bunker Mode.
+
 ## Related projects
 
 - **[Bunkr](https://github.com/Solizardking/bunkr)** (live testnet app: https://bunkr-i6h0.onrender.com) is a *different* project that shares the "Bunker Mode" name: a static web app for Squads v4 multisigs on Clawd Chain. It has no post-quantum features and does not use this workspace.
