@@ -40,9 +40,9 @@ Phase C (secondary to M1): investigate Vector as an optional interoperability la
 
 | Gate | Evidence required | Status |
 |---|---|---|
-| G1 exact-head build | Pinned source, toolchain, matching ELF length and SHA-256, compiler output | Pending |
-| G2 local vault integration | Existing ignored FN-DSA LiteSVM tests run against G1 ELF; retain raw logs and exit status | Pending |
-| G3 mandatory profile specification | No classical-only path to protected transitions; recovery and policy changes covered | Proposed |
+| G1 exact-head build | Pinned source, toolchain, matching ELF length and SHA-256, compiler output | Passed: CI replay, PR 11; owner sign-off 2026-12-17 |
+| G2 local vault integration | Existing ignored FN-DSA LiteSVM tests run against G1 ELF; retain raw logs and exit status | Passed: 8/8 in CI replay, PR 11; owner sign-off 2026-12-17 |
+| G3 mandatory profile specification | No classical-only path to protected transitions; recovery and policy changes covered | Accepted by owner 2026-12-17 (specification only) |
 | G4 AXIOM | Kernel-checked theorems, axiom inventory, explicit CPI/runtime assumptions, subject hashes | Pending |
 | G5 HADES | Independent clean reproduction of G1–G4; authenticated subject-bound receipt | Pending |
 | G6 all-three authorization | Independently reviewed verifiers, bounded resource usage, invariant and composition proofs | Pending |
@@ -52,7 +52,7 @@ Compiler certification is not full cryptographic or executable correctness: PR #
 
 ## Automated local replay
 
-The M1 local verifier replay workflow checks out the pinned source, builds the verifier, requires the reference digest and eight verifier-backed integration tests, and retains checksummed evidence. CI is not independent HADES verification or devnet acceptance. Partial or failed output is diagnostic only. The workflow first passed on 2026-12-17 (Solizardking/bunker-mode PR 11, head 715e00a): both replay jobs reproduced the 10872-byte reference ELF with SHA-256 8f1ed507b61d8862ef663387679813de9913bc1cf8d9dcf2a52db9e225ea6ad1 and passed all eight verifier-backed integration tests. Earlier runs were killed by runner memory exhaustion during the Lean build. This is CI replay evidence only; it does not close G1–G6.
+The M1 local verifier replay workflow checks out the pinned source, builds the verifier, requires the reference digest and eight verifier-backed integration tests, and retains checksummed evidence. CI is not independent HADES verification or devnet acceptance. Partial or failed output is diagnostic only. The workflow first passed on 2026-12-17 (Solizardking/bunker-mode PR 11, head 715e00a): both replay jobs reproduced the 10872-byte reference ELF with SHA-256 8f1ed507b61d8862ef663387679813de9913bc1cf8d9dcf2a52db9e225ea6ad1 and passed all eight verifier-backed integration tests. Earlier runs were killed by runner memory exhaustion during the Lean build. The owner signed off G1 and G2 on this evidence and accepted the G3 specification on 2026-12-17. G4–G6 need evidence that does not exist yet (kernel-checked theorems, an independent authenticated reproduction, independently reviewed verifiers), so they stay pending; an owner sign-off does not replace that evidence.
 
 ## Local replay
 
