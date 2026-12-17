@@ -52,7 +52,7 @@ Compiler certification is not full cryptographic or executable correctness: PR #
 
 ## Automated local replay
 
-The M1 local verifier replay workflow checks out the pinned source, builds the verifier, requires the reference digest and eight verifier-backed integration tests, and retains checksummed evidence. CI is not independent HADES verification or devnet acceptance. Partial or failed output is diagnostic only. The workflow has not yet passed.
+The M1 local verifier replay workflow checks out the pinned source, builds the verifier, requires the reference digest and eight verifier-backed integration tests, and retains checksummed evidence. CI is not independent HADES verification or devnet acceptance. Partial or failed output is diagnostic only. The workflow first passed on 2026-12-17 (Solizardking/bunker-mode PR 11, head 715e00a): both replay jobs reproduced the 10872-byte reference ELF with SHA-256 8f1ed507b61d8862ef663387679813de9913bc1cf8d9dcf2a52db9e225ea6ad1 and passed all eight verifier-backed integration tests. Earlier runs were killed by runner memory exhaustion during the Lean build. This is CI replay evidence only; it does not close G1–G6.
 
 ## Local replay
 
