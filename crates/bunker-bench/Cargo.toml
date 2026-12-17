@@ -3,7 +3,7 @@ name = "bunker-bench"
 description = "Host-side measurements: runs pqc-verify-bench in LiteSVM and reports compute units, heap/stack outcome and transaction-size math."
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 publish.workspace = true
 
 [dependencies]

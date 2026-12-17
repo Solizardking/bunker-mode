@@ -3,7 +3,7 @@ name = "bunker-vault"
 description = "PROTOTYPE, unaudited: Bunker Mode vault program. Enforces the bunker state machine, M-of-N Ed25519 attester receipts, counters, expiry and policy-hash binding on-chain. It verifies FN-DSA-512 on-chain by CPI to a pinned verifier program when the vault has one; ML-DSA and SLH-DSA are checked off-chain only (see docs/BUNKER-MODE.md)."
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 publish.workspace = true
 
 [lib]

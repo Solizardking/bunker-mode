@@ -3,7 +3,7 @@ name = "pqc-verify-bench"
 description = "PROTOTYPE measurement program: runs one PQC verification inside the SBF VM so its compute cost can be measured in LiteSVM. Not a vault; holds no funds."
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 publish.workspace = true
 
 [lib]
