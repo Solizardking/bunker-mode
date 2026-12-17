@@ -3,7 +3,7 @@ name = "bunker-core"
 description = "PROTOTYPE, unaudited: off-chain Bunker Mode 3-of-3 PQC policy, signed-intent format and bunker state machine (deterministic, no_std). The vault program does not verify these PQC signatures."
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 publish.workspace = true
 
 [dependencies]

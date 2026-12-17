@@ -3,7 +3,7 @@ name = "bunker-pqc"
 description = "PROTOTYPE, unaudited: scheme-tagged verification for ML-DSA-65, FN-DSA-512 (Falcon) and SLH-DSA-SHA2-128s, wrapping maintained crates."
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 publish.workspace = true
 
 [features]

@@ -80,8 +80,6 @@ All dependencies are published crates pinned in `Cargo.toml` / `Cargo.lock`; the
 
 ## Licence
 
-Apache-2.0, as declared by the original workspace. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Proprietary. From 2026-12-17 this repository's original Bunker Mode material is licensed under the CLAWD Sovereign License v1.0 (CSL-1.0); see [LICENSE](LICENSE). It permits reading and private, noncommercial local evaluation only. Redistribution, derivative works, hosting and commercial use need prior written permission.
 
-### CLAWD proprietary licensing proposal
-
-See [LICENSE.me](LICENSE.me) for the proposed CLAWD Sovereign License v1.0 (CSL-1.0), intended to reserve commercial rights in separately identified original CLAWD material. The proposal does not change existing Apache-2.0 grants, third-party terms, or the workspace license. No existing file is reclassified by this notice. Adoption requires documented rights-holder approval and a file-level ownership and license inventory. Until then the existing license remains in force. Commercial permissions for future proprietary material must be obtained in writing from its rights holder.
+Versions published before 2026-12-17 were released under Apache-2.0 ([LICENSE-APACHE-2.0](LICENSE-APACHE-2.0)), and those grants are not revoked. Third-party crates keep their own licences. See [NOTICE](NOTICE).

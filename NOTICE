@@ -10,7 +10,9 @@ That tree includes:
 - PR #49 "Bunker Mode: on-chain vault program (off-chain 3-of-3 PQC attestation)"
 - PR #51 "Bunker Mode: M-of-N attesters + on-chain PQC signature receipts (prototype)"
 
-Licensed under the Apache License, Version 2.0 (see LICENSE), the licence
-declared by the original workspace (license = "Apache-2.0" in Cargo.toml).
+From 2026-12-17, original Bunker Mode material in this repository is
+licensed under the CLAWD Sovereign License v1.0 (see LICENSE). Versions
+published before that date were released under the Apache License,
+Version 2.0 (see LICENSE-APACHE-2.0); those grants are not revoked.
 Post-quantum cryptography comes from maintained third-party crates
 (RustCrypto ml-dsa and slh-dsa, Thomas Pornin's fn-dsa), each under its own licence.

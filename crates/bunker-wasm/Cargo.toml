@@ -3,7 +3,7 @@ name = "bunker-wasm"
 description = "PROTOTYPE, unaudited: Bunker Mode key derivation, PQC signing and intent encoding as a plain C-ABI WebAssembly module for browser wallets. The host supplies all entropy."
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 publish.workspace = true
 
 [lib]
