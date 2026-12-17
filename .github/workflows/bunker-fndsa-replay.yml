@@ -38,6 +38,15 @@ jobs:
           rustup toolchain install 1.100.0 --profile minimal
           rustup override set 1.100.0
           cargo install cargo-build-sbf --version 4.4.0 --locked
+      - name: Add swap headroom for the Lean build
+        run: |
+          set -euo pipefail
+          free -h
+          sudo fallocate -l 8G /bunker-swap
+          sudo chmod 600 /bunker-swap
+          sudo mkswap /bunker-swap
+          sudo swapon /bunker-swap
+          free -h
       - name: Rebuild reference ELF and run vault checks
         env:
           SBF_TOOLS_VERSION: v1.57

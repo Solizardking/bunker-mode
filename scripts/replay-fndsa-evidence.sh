@@ -26,6 +26,10 @@ test "$(cat lean-toolchain)" = leanprover/lean4:v4.36.0
   cargo-build-sbf --version
 } | tee "$out/subjects.txt"
 grep -q 'version 4\.36\.0' "$out/subjects.txt"
+# LeanSVM.NttCorrect peaks near 8 GB RSS on its own. Built in parallel with
+# the rest of a cold workspace, the job exceeds the 16 GB hosted runners and is
+# killed (observed: runner shutdown, local exit 137). Build it alone first.
+lake build LeanSVM.NttCorrect 2>&1 | tee "$out/lake-build-nttcorrect.log"
 lake build 2>&1 | tee "$out/lake-build.log"
 lake exe lean-svm build Examples.FnDsa512Verify Examples.FnDsa512Verify.entrypoint -o "$elf" --certify 2>&1 | tee "$out/compiler.log"
 test "$(wc -c < "$elf" | tr -d '[:space:]')" = 10872
