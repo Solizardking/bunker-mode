@@ -31,6 +31,7 @@ use sha2::{Digest, Sha256};
 pub use bunker_wire::{self as wire, AttesterSet, Hash, KeyRef, Pubkey};
 
 pub mod onchain;
+pub mod registry;
 
 use bunker_wire::WITNESS_TAG;
 
