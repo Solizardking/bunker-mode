@@ -2,7 +2,7 @@
 //! `solana-pq-key-registry-keys` crate (copied from
 //! Solizardking/solana-os-pq `vectors/upstream-pq-key-registry-v1.json`).
 
-use bunker_core::registry::{bunker_root, key_file_json, root};
+use bunker_core::registry::{bunker_root, key_file_json, root, RegistryError};
 
 fn unhex(s: &str) -> Vec<u8> {
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
@@ -58,7 +58,13 @@ fn bunker_root_and_key_file_agree() {
     let r = bunker_root(&wallet, &ml44, [&a, &b, &c]).unwrap();
     let r2 = root(&wallet, &[(0x0101, 1), (0x0102, 1), (0x0201, 1), (0x0301, 1)], &[&ml44, &a, &b, &c]).unwrap();
     assert_eq!(r, r2);
-    let json = key_file_json(&wallet, "dummy", &ml44, [&a, &b, &c]).unwrap();
+    let address = "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN";
+    let json = key_file_json(&wallet, address, &ml44, [&a, &b, &c]).unwrap();
+    assert_eq!(json, include_str!("data/bunkr-keyfile.json").trim_end());
+    for bad in ["dummy", "11111111111111111111111111111111", "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuM", "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizu\""] {
+        assert_eq!(key_file_json(&wallet, bad, &ml44, [&a, &b, &c]), Err(RegistryError::WalletAddressMismatch));
+    }
+    assert!(key_file_json(&[0; 32], "11111111111111111111111111111111", &ml44, [&a, &b, &c]).is_ok());
     assert!(json.starts_with("{\"format\":\"solana-pq-key-registry/v1/keys\""));
     assert!(json.contains("\"keySet\":\"0x0101=1,0x0102=1,0x0201=1,0x0301=1\""));
     assert_eq!(json.matches("\"imported\":true").count(), 4);

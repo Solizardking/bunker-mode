@@ -70,6 +70,8 @@ pub fn bunker_key_set() -> Vec<(u16, u8)> {
 pub enum RegistryError {
     /// The first entry of a key set must be ML-DSA-44.
     MissingMlDsa44,
+    /// The JSON wallet text does not encode the wallet bound into the root.
+    WalletAddressMismatch,
     /// Key set entries must be ascending, unique, non-zero, at most 32 keys.
     BadKeySet,
     /// Wrong number of public keys for the key set.
@@ -219,6 +221,33 @@ fn b64(bytes: &[u8]) -> String {
     s
 }
 
+// Check the address without adding a dependency or trusting unescaped input.
+fn wallet_address_matches(wallet: &[u8; 32], address: &str) -> bool {
+    const ALPHABET: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    if !(32..=44).contains(&address.len())
+        || address.bytes().take_while(|&b| b == b'1').count()
+            != wallet.iter().take_while(|&&byte| byte == 0).count()
+    {
+        return false;
+    }
+    let mut decoded = [0u8; 32];
+    for c in address.bytes() {
+        let Some(digit) = ALPHABET.iter().position(|&b| b == c) else {
+            return false;
+        };
+        let mut carry = digit as u16;
+        for byte in decoded.iter_mut().rev() {
+            carry += u16::from(*byte) * 58;
+            *byte = carry as u8;
+            carry >>= 8;
+        }
+        if carry != 0 {
+            return false;
+        }
+    }
+    &decoded == wallet
+}
+
 /// A `solana-pq-key-registry/v1/keys` key file for the bunker root, with
 /// every key marked imported. `wallet_b58` must be the base58 form of
 /// `wallet`. This is what bunkr's PQ Registry page loads.
@@ -228,6 +257,9 @@ pub fn key_file_json(
     ml_dsa_44_pk: &[u8],
     slot_pks: [&[u8]; 3],
 ) -> Result<String, RegistryError> {
+    if !wallet_address_matches(wallet, wallet_b58) {
+        return Err(RegistryError::WalletAddressMismatch);
+    }
     let r = bunker_root(wallet, ml_dsa_44_pk, slot_pks)?;
     let set = bunker_key_set();
     let key_set_text = set.iter().map(|(id, n)| format!("{id:#06x}={n}")).collect::<Vec<_>>().join(",");
