@@ -1,0 +1,65 @@
+//! Bunker roots against vectors produced by Solana's own
+//! `solana-pq-key-registry-keys` crate (copied from
+//! Solizardking/solana-os-pq `vectors/upstream-pq-key-registry-v1.json`).
+
+use bunker_core::registry::{bunker_root, key_file_json, root};
+
+fn unhex(s: &str) -> Vec<u8> {
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+}
+
+/// Pulls every `"field":"value"` string out of the vector file in order.
+fn strings(doc: &str, field: &str) -> Vec<String> {
+    let pat = format!("\"{field}\": \"");
+    doc.match_indices(&pat)
+        .map(|(i, _)| {
+            let rest = &doc[i + pat.len()..];
+            rest[..rest.find('"').unwrap()].to_string()
+        })
+        .collect()
+}
+
+fn parse_key_set(s: &str) -> Vec<(u16, u8)> {
+    s.split(',')
+        .map(|p| {
+            let (id, n) = p.split_once('=').unwrap();
+            (u16::from_str_radix(&id[2..], 16).unwrap(), n.parse().unwrap())
+        })
+        .collect()
+}
+
+#[test]
+fn roots_match_solana_reference_implementation() {
+    let doc = include_str!("data/upstream-pq-key-registry-v1.json");
+    let wallets = strings(doc, "walletHex");
+    let key_sets = strings(doc, "keySet");
+    let roots = strings(doc, "rootHex");
+    assert_eq!(wallets.len(), 3);
+    // publicKeysHex arrays, in order.
+    let mut pk_groups = Vec::new();
+    for (i, _) in doc.match_indices("\"publicKeysHex\": [") {
+        let rest = &doc[i..];
+        let body = &rest[rest.find('[').unwrap() + 1..rest.find(']').unwrap()];
+        pk_groups.push(body.split(',').map(|s| unhex(s.trim().trim_matches('"'))).collect::<Vec<_>>());
+    }
+    for i in 0..3 {
+        let w: [u8; 32] = unhex(&wallets[i]).try_into().unwrap();
+        let pks: Vec<&[u8]> = pk_groups[i].iter().map(Vec::as_slice).collect();
+        let r = root(&w, &parse_key_set(&key_sets[i]), &pks).unwrap();
+        assert_eq!(r.to_vec(), unhex(&roots[i]), "case {i}");
+    }
+}
+
+#[test]
+fn bunker_root_and_key_file_agree() {
+    let wallet = [9u8; 32];
+    let ml44 = vec![1u8; 1312];
+    let (a, b, c) = (vec![2u8; 1952], vec![3u8; 897], vec![4u8; 32]);
+    let r = bunker_root(&wallet, &ml44, [&a, &b, &c]).unwrap();
+    let r2 = root(&wallet, &[(0x0101, 1), (0x0102, 1), (0x0201, 1), (0x0301, 1)], &[&ml44, &a, &b, &c]).unwrap();
+    assert_eq!(r, r2);
+    let json = key_file_json(&wallet, "dummy", &ml44, [&a, &b, &c]).unwrap();
+    assert!(json.starts_with("{\"format\":\"solana-pq-key-registry/v1/keys\""));
+    assert!(json.contains("\"keySet\":\"0x0101=1,0x0102=1,0x0201=1,0x0301=1\""));
+    assert_eq!(json.matches("\"imported\":true").count(), 4);
+}
