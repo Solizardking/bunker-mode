@@ -1,0 +1,13 @@
+{
+  "name": "bunker-mode-edgenet-cosign-sdk",
+  "private": true,
+  "type": "module",
+  "description": "Node harness for the EdgeNet 2-of-2 ML-DSA-44 Transaction v2 co-signing demo",
+  "scripts": {
+    "cosign": "node cosign.mjs",
+    "cosign:offline": "node cosign.mjs --offline"
+  },
+  "dependencies": {
+    "@solana/web3.js": "4.0.0-experimental-20261218223435"
+  }
+}

@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>2-of-2 ML-DSA-44 co-signing · EdgeNet · bunker-mode</title>
+<link rel="stylesheet" href="./cosign.css">
+<script type="module" src="./cosign.js"></script>
+</head>
+<body class="edge-page edge-send">
+<!-- EdgeNet test-SOL two-party co-signing demo. Separate from the Rust 3-of-3 on-chain PQ vault prototype in this repository. -->
+<header class="edge-topbar">
+  <div class="edge-shell edge-nav">
+    <div class="edge-brand">
+      <div>
+        <div class="edge-brand-title"><span>Bunker Mode</span><span class="edge-chip edge-chip-amber">Test SOL · No value</span></div>
+        <p>2-of-2 ML-DSA-44 co-signing of one v2 transaction on EdgeNet</p>
+      </div>
+    </div>
+    <nav class="edge-actions" aria-label="Demo links">
+      <a class="btn btn-ghost" href="https://github.com/Solizardking/bunker-mode">bunker-mode on GitHub</a>
+      <a class="btn btn-ghost" href="./README.md">Demo README</a>
+    </nav>
+  </div>
+</header>
+<main class="lab">
+  <section class="hero" aria-labelledby="page-title">
+    <p class="eyebrow">SIMD-0759 DRAFT · EDGENET TEST SOL · NO VALUE</p>
+    <h1 id="page-title">2-of-2 ML-DSA-44 co-signing</h1>
+    <p>Party A proposes one v2 transaction that moves test SOL out of both A's and B's ML-DSA-44 addresses and carries a Memo with the SHA-256 digest of the proposal, so EdgeNet needs both signatures. A partial-signs and hands B a text envelope. B checks the pre-signing TxV2 ID, the digest and A's signature, then co-signs. Keys are throwaway and live only in this tab's memory: never stored or uploaded. Sending needs a passing dry run on EdgeNet and the confirmation phrase.</p>
+    <p class="muted">Pinned to EdgeNet genesis <code>wnK3YuJPu95kQmNkCsSNZVphQBANPDxqXVrwBQndFWk</code>. Trying it alone? Open this page in two tabs, or use the Party B key from this tab and paste its address into Party A.</p>
+  </section>
+
+  <section class="card" aria-labelledby="step-a">
+    <div class="edge-card-head">
+      <h2 id="step-a"><span class="edge-step" aria-hidden="true">A</span> Party A: propose and partial-sign</h2>
+      <button type="button" class="btn btn-primary btn-hazard" id="a-gen">New throwaway key A</button>
+    </div>
+    <dl class="edge-facts" id="a-key" hidden>
+      <div class="edge-fact-wide"><dt>Party A typed-signer address</dt><dd><code id="a-addr"></code> <button type="button" class="btn btn-ghost" id="a-copy">Copy</button></dd></div>
+      <div><dt>Scheme / bump</dt><dd id="a-scheme"></dd></div>
+      <div><dt>Balance</dt><dd><span id="a-bal">not checked</span> <button type="button" class="btn btn-ghost" id="a-checkbal">Check balance</button> <button type="button" class="btn btn-ghost" id="a-fund">Get 1 test SOL</button></dd></div>
+    </dl>
+    <div class="edge-input-grid">
+      <div>
+        <label class="field-label" for="a-b">Party B ML-DSA-44 address</label>
+        <input id="a-b" autocomplete="off" spellcheck="false">
+      </div>
+      <div>
+        <label class="field-label" for="a-to">Recipient address</label>
+        <input id="a-to" autocomplete="off" spellcheck="false">
+      </div>
+      <div>
+        <label class="field-label" for="a-lamports-a">Amount from A (lamports)</label>
+        <input id="a-lamports-a" type="number" min="1" step="1" value="1000000">
+      </div>
+      <div>
+        <label class="field-label" for="a-lamports-b">Amount from B (lamports)</label>
+        <input id="a-lamports-b" type="number" min="1" step="1" value="1000000">
+      </div>
+    </div>
+    <label class="field-label" for="a-note">Proposal note (bound into the Memo digest with the signers, recipient and amounts)</label>
+    <input id="a-note" maxlength="280" autocomplete="off" value="weekend 2-of-2 vault withdrawal test">
+    <button type="button" class="btn btn-primary" id="a-propose" disabled>Build, partial-sign as A, make handoff</button>
+    <p id="a-status" role="status">Make key A to begin.</p>
+    <dl class="edge-facts" id="a-out" hidden>
+      <div class="edge-fact-wide"><dt>Pre-signing TxV2 ID (BLAKE3 of the message; unchanged by signing)</dt><dd><code id="a-txid"></code></dd></div>
+      <div class="edge-fact-wide"><dt>Proposal SHA-256 digest (in the Memo)</dt><dd><code id="a-digest"></code></dd></div>
+      <div><dt>Partially signed size</dt><dd id="a-size"></dd></div>
+      <div><dt>Blockhash</dt><dd><code id="a-bh"></code></dd></div>
+    </dl>
+    <label class="field-label" for="a-handoff">Handoff envelope for Party B (base64 JSON)</label>
+    <textarea id="a-handoff" readonly rows="4"></textarea>
+    <button type="button" class="btn btn-ghost" id="a-copy-handoff" disabled>Copy handoff</button>
+    <p class="muted">The blockhash expires in about a minute, so B should co-sign promptly. The envelope holds only public data: the partial transaction, the ID, the proposal text and its digest.</p>
+  </section>
+
+  <section class="card" aria-labelledby="step-b">
+    <div class="edge-card-head">
+      <h2 id="step-b"><span class="edge-step" aria-hidden="true">B</span> Party B: review and co-sign</h2>
+      <button type="button" class="btn btn-primary btn-hazard" id="b-gen">New throwaway key B</button>
+    </div>
+    <dl class="edge-facts" id="b-key" hidden>
+      <div class="edge-fact-wide"><dt>Party B typed-signer address (give this to Party A)</dt><dd><code id="b-addr"></code> <button type="button" class="btn btn-ghost" id="b-copy">Copy</button></dd></div>
+      <div><dt>Scheme / bump</dt><dd id="b-scheme"></dd></div>
+      <div><dt>Balance</dt><dd><span id="b-bal">not checked</span> <button type="button" class="btn btn-ghost" id="b-checkbal">Check balance</button> <button type="button" class="btn btn-ghost" id="b-fund">Get 1 test SOL</button></dd></div>
+    </dl>
+    <label class="field-label" for="b-handoff">Paste Party A's handoff envelope</label>
+    <textarea id="b-handoff" rows="4" spellcheck="false"></textarea>
+    <button type="button" class="btn btn-ghost" id="b-open">Open and verify handoff</button>
+    <p id="b-status" role="status">Make key B, then paste a handoff.</p>
+    <ul id="b-checks" class="edge-checks"></ul>
+    <dl class="edge-facts" id="b-review" hidden>
+      <div><dt>TxV2 ID</dt><dd><code id="b-txid"></code></dd></div>
+      <div><dt>Party A</dt><dd><code id="b-a"></code></dd></div>
+      <div><dt>Party B (must be your key)</dt><dd><code id="b-b"></code></dd></div>
+      <div><dt>Recipient</dt><dd><code id="b-to"></code></dd></div>
+      <div><dt>From A / from B</dt><dd id="b-amounts"></dd></div>
+      <div class="edge-fact-wide"><dt>Proposal</dt><dd><code id="b-proposal"></code></dd></div>
+    </dl>
+    <button type="button" class="btn btn-primary" id="b-cosign" disabled>Co-sign as B and verify both signatures</button>
+    <p id="b-cosign-status" role="status"></p>
+    <progress id="b-meter" max="8192" value="0" aria-label="Transaction bytes out of 8192"></progress>
+    <p id="b-size" class="muted"></p>
+  </section>
+
+  <section class="card" aria-labelledby="step-send">
+    <div class="edge-card-head">
+      <h2 id="step-send"><span class="edge-step" aria-hidden="true">03</span> Check and send the 2-of-2 transaction</h2>
+      <button type="button" class="btn btn-ghost" id="check" disabled>Check on EdgeNet (dry run)</button>
+    </div>
+    <dl class="edge-facts" id="report" hidden>
+      <div class="edge-fact-wide"><dt>TxV2 ID</dt><dd><code id="r-txid"></code></dd></div>
+      <div><dt>Wire size</dt><dd id="r-bytes"></dd></div>
+      <div><dt>Genesis</dt><dd><code id="r-genesis"></code></dd></div>
+      <div><dt>Party A balance</dt><dd id="r-abal"></dd></div>
+      <div><dt>Party B balance</dt><dd id="r-bbal"></dd></div>
+      <div><dt>Simulation (sigVerify)</dt><dd id="r-sim"></dd></div>
+    </dl>
+    <div class="edge-confirm">
+      <label class="field-label" for="phrase">Type SUBMIT_EDGENET to send</label>
+      <div class="edge-form-row">
+        <input id="phrase" autocomplete="off" spellcheck="false">
+        <button type="button" class="btn btn-primary btn-hazard" id="send" disabled>Send on EdgeNet</button>
+      </div>
+    </div>
+    <p id="sendstatus" role="status">Co-sign a transaction first.</p>
+    <dl class="edge-facts" id="done" hidden>
+      <div class="edge-fact-wide"><dt>Transaction ID returned by EdgeNet</dt><dd><code id="txid"></code> <span id="txid-match"></span></dd></div>
+    </dl>
+  </section>
+
+  <section class="card edge-caution" aria-labelledby="cosign-claims">
+    <h2 id="cosign-claims">What this does not claim</h2>
+    <p>SIMD-0759 is a draft and EdgeNet is ephemeral. This is a two-party co-signing demo for test SOL, not a vault program: each party signs directly with its own ML-DSA-44 key, and nothing here is enforced by an on-chain multisig. Local verification proves self-consistency only. These keys are throwaways: don't reuse them, and never put real funds on them. It is separate from this repository's Rust 3-of-3 on-chain post-quantum vault prototype, which is not involved in this demo.</p>
+  </section>
+</main>
+<footer class="edge-footer">
+  <div class="edge-shell built">
+    <span>EdgeNet is a public test cluster. EdgeNet test SOL has no mainnet value.</span>
+    <a href="https://solana.com" rel="noopener">Built on Solana</a>
+  </div>
+</footer>
+</body>
+</html>
