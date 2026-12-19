@@ -1,0 +1,11 @@
+{
+  "name": "bunker-mode-edgenet-cosign",
+  "private": true,
+  "type": "module",
+  "description": "EdgeNet test-SOL demo: 2-of-2 ML-DSA-44 co-signing of one Solana Transaction v2 (static page, no dependencies)",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "serve": "node serve.mjs",
+    "test": "node test/edgenet-cosign.mjs"
+  }
+}

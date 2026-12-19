@@ -29,6 +29,12 @@ The wallet's separate **Privacy Rings** feature detects confidential deposits on
 - **[Bunkr](https://github.com/Solizardking/bunkr)** (live testnet app: https://bunkr-i6h0.onrender.com) is a *different* project that shares the "Bunker Mode" name: a static web app for Squads v4 multisigs on Clawd Chain. It has no post-quantum features and does not use this workspace.
 - **[clawd-chain-sdk](https://github.com/Solizardking/clawd-chain-sdk)** holds the Clawd Chain SDK and the post-quantum key registry; see its [docs/BUNKER-MODE.md](https://github.com/Solizardking/clawd-chain-sdk/blob/main/docs/BUNKER-MODE.md) for how the pieces relate and its roadmap for the Clawd Connect wallet status.
 
+## EdgeNet 2-of-2 ML-DSA-44 co-signing demo
+
+[`examples/edgenet-cosign/`](examples/edgenet-cosign/) is a static browser page and Node harness where two parties, each with its own ML-DSA-44 key, co-sign one Solana Transaction v2 (SIMD-0759 draft) on the public EdgeNet test cluster, using test SOL only. Party A builds the transaction and a Memo with the proposal's SHA-256 digest, records the pre-signing TxV2 ID (BLAKE3 of the message), partial-signs and hands B an envelope; B verifies the ID, digest, Memo and A's signature, then co-signs. The partial wire is 4,145 B and the co-signed wire is 7,814 B, under the 8,192 B v2 limit, and the TxV2 ID stays the same through signing. In a simulate-only EdgeNet check the co-signed transaction simulated successfully and four negative cases (missing FIPS 204 context, wrong bump, swapped key, missing co-signature) were rejected with `SignatureFailure`. Keys are ephemeral and in memory only, the cluster is pinned by genesis hash, and sending needs the `SUBMIT_EDGENET` phrase.
+
+This demo is separate from the Rust 3-of-3 on-chain vault prototype described below; it is not enforced by any on-chain program. Details: [`docs/EDGENET-COSIGN.md`](docs/EDGENET-COSIGN.md).
+
 ## Trust model (read this first)
 
 This is **not trustless post-quantum custody.** In particular:
