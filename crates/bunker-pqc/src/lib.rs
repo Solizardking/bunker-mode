@@ -8,8 +8,14 @@
 //! | id | scheme | family | standard status (Dec 2026) |
 //! |----|--------|--------|----------------------------|
 //! | 1 | ML-DSA-65 (Dilithium) | module lattice | FIPS 204 final |
-//! | 2 | FN-DSA-512 (Falcon) | NTRU lattice | draft, encodings may change |
+//! | 2 | FN-DSA-512, `fn-dsa` 0.4.0 format | NTRU lattice | FIPS 206 pending; pre-standard |
 //! | 3 | SLH-DSA-SHA2-128s (SPHINCS+) | stateless hash-based | FIPS 205 final |
+//!
+//! Scheme 2 is exactly the format of `fn-dsa` 0.4.0 ([`Scheme::profile`]). It is not
+//! Falcon round-3: the lengths match, but the key and signature encodings and the
+//! message hash differ, and each side rejects the other's keys. It is not FIPS 206
+//! either, which is not final. A different format gets a new scheme id and new keys;
+//! keys are never converted.
 //!
 //! ML-DSA and FN-DSA are both lattice schemes; SLH-DSA depends only on hash
 //! function security. The diversity is real but partial.
@@ -68,8 +74,18 @@ impl Scheme {
     pub const fn name(self) -> &'static str {
         match self {
             Self::MlDsa65 => "ML-DSA-65",
-            Self::FnDsa512 => "FN-DSA-512 (Falcon-512)",
+            Self::FnDsa512 => "FN-DSA-512 (fn-dsa 0.4.0, pre-standard)",
             Self::SlhDsaSha2_128s => "SLH-DSA-SHA2-128s",
+        }
+    }
+
+    /// The signature profile behind the scheme id, named as in Crust and PQai.
+    /// Descriptive only: it is not part of any signed or on-chain bytes.
+    pub const fn profile(self) -> &'static str {
+        match self {
+            Self::MlDsa65 => "ml-dsa-fips204",
+            Self::FnDsa512 => "fn-dsa-draft-0.4.0",
+            Self::SlhDsaSha2_128s => "slh-dsa-fips205",
         }
     }
 
