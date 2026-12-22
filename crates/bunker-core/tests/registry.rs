@@ -56,7 +56,7 @@ fn bunker_root_and_key_file_agree() {
     let ml44 = vec![1u8; 1312];
     let (a, b, c) = (vec![2u8; 1952], vec![3u8; 897], vec![4u8; 32]);
     let r = bunker_root(&wallet, &ml44, [&a, &b, &c]).unwrap();
-    let r2 = root(&wallet, &[(0x0101, 1), (0x0102, 1), (0x0201, 1), (0x0301, 1)], &[&ml44, &a, &b, &c]).unwrap();
+    let r2 = root(&wallet, &[(0x0101, 1), (0x0102, 1), (0x0301, 1)], &[&ml44, &a, &c]).unwrap();
     assert_eq!(r, r2);
     let address = "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN";
     let json = key_file_json(&wallet, address, &ml44, [&a, &b, &c]).unwrap();
@@ -66,6 +66,24 @@ fn bunker_root_and_key_file_agree() {
     }
     assert!(key_file_json(&[0; 32], "11111111111111111111111111111111", &ml44, [&a, &b, &c]).is_ok());
     assert!(json.starts_with("{\"format\":\"solana-pq-key-registry/v1/keys\""));
-    assert!(json.contains("\"keySet\":\"0x0101=1,0x0102=1,0x0201=1,0x0301=1\""));
-    assert_eq!(json.matches("\"imported\":true").count(), 4);
+    assert!(json.contains("\"keySet\":\"0x0101=1,0x0102=1,0x0301=1\""));
+    assert_eq!(json.matches("\"imported\":true").count(), 3);
+}
+
+/// Slot 1 keys are in the fn-dsa 0.4.0 format. Filing one as Falcon round-3 would
+/// commit a wallet to a key nobody could spend with under that id.
+#[test]
+fn draft_fn_dsa_key_cannot_be_filed_as_round3() {
+    use bunker_core::registry::is_falcon512_round3_key;
+    use bunker_pqc::{signer::TestSigner, Scheme};
+    let ml44 = vec![1u8; 1312];
+    let set = [(0x0101, 1), (0x0201, 1)];
+    for _ in 0..8 {
+        let k = TestSigner::generate(Scheme::FnDsa512);
+        assert!(!is_falcon512_round3_key(k.public_key()));
+        assert_eq!(root(&[9; 32], &set, &[&ml44, k.public_key()]), Err(RegistryError::NotFalconRound3 { index: 1 }));
+    }
+    let kat = include_str!("../../bunker-pqc/tests/data/falcon512-round3-kat0.txt");
+    let round3 = unhex(kat.lines().find_map(|l| l.strip_prefix("pk = ")).unwrap());
+    assert!(root(&[9; 32], &set, &[&ml44, &round3]).is_ok());
 }

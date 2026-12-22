@@ -21,15 +21,18 @@
 //!   are not derived from the wallet seed, and the key file is their only
 //!   record ([`key_file_json`]).
 //!
-//! The FN-DSA slot is committed as `0x0201` (FN-DSA-R3-512): the public key
-//! encoding is the same 897-byte Falcon-512 encoding, but post-Q-day spends
-//! under that id are specified with round-3 Falcon signatures, while this
-//! crate verifies the FN-DSA (FIPS 206 draft) format. Keep that in mind
-//! before relying on the FN-DSA leaf.
+//! The FN-DSA slot is **not** committed. The protocol's `0x0201` (FN-DSA-R3-512)
+//! means Falcon round-3, and a bunker's slot 1 key is in the `fn-dsa` 0.4.0
+//! format. The two have the same length but reject each other's keys, so a leaf
+//! under `0x0201` would name a key that no spend under that id could ever use.
+//! [`root`] checks every `0x0201` key and refuses the draft format. Slot 1 can be
+//! committed once the protocol has an id for its format, or for final FIPS 206
+//! with a new key.
 //!
 //! Anchoring in the Clawd PQ key registry (Solana mainnet
 //! `4Qsunqiug2kSojoMWPPtnfShe7U3M3KiWmnBWPBrDkig`) additionally needs a
-//! Clawd scheme id for every scheme in the key set; ML-DSA-65 has none yet
+//! Clawd scheme id for every scheme in the key set; ML-DSA-65 has none yet, and
+//! Clawd's `0x0001` is the `fn-dsa` 0.4.0 format, not round-3
 //! ([`clawd_registry_schemes`]).
 
 use {
@@ -50,19 +53,33 @@ const LEAF_TAG: &[u8] = b"solana-pq-key-registry/v1/leaf";
 const NODE_TAG: &[u8] = b"solana-pq-key-registry/v1/node";
 const ROOT_TAG: &[u8] = b"solana-pq-key-registry/v1/root";
 
-/// The Solana v1 scheme id for a bunker slot scheme.
-pub const fn solana_scheme_id(s: Scheme) -> u16 {
+/// The Solana v1 scheme id for a bunker slot scheme, if the protocol has one for
+/// its exact format. It has none for `fn-dsa` 0.4.0.
+pub const fn solana_scheme_id(s: Scheme) -> Option<u16> {
     match s {
-        Scheme::MlDsa65 => ML_DSA_65,
-        Scheme::FnDsa512 => FN_DSA_R3_512,
-        Scheme::SlhDsaSha2_128s => SLH_DSA_SHA2_128S,
+        Scheme::MlDsa65 => Some(ML_DSA_65),
+        Scheme::FnDsa512 => None,
+        Scheme::SlhDsaSha2_128s => Some(SLH_DSA_SHA2_128S),
     }
 }
 
-/// The key set of a bunker root: ML-DSA-44 first, then the three slots.
+/// Whether `pk` is a Falcon-512 round-3 public key: header 0x09, then 512
+/// big-endian 14-bit fields, each below q. A `fn-dsa` 0.4.0 key packs them
+/// little-endian and passes by chance about once in 10^64.
+pub fn is_falcon512_round3_key(pk: &[u8]) -> bool {
+    pk.len() == 897
+        && pk[0] == 0x09
+        && pk[1..].chunks_exact(7).all(|c| {
+            let v = c.iter().fold(0u64, |v, b| v << 8 | *b as u64);
+            (0..4).all(|i| (v >> (14 * i)) & 0x3fff < 12289)
+        })
+}
+
+/// The key set of a bunker root: ML-DSA-44 first, then every slot the protocol
+/// can name.
 pub fn bunker_key_set() -> Vec<(u16, u8)> {
     let mut v = alloc::vec![(ML_DSA_44, 1u8)];
-    v.extend(SLOT_SCHEMES.iter().map(|&s| (solana_scheme_id(s), 1u8)));
+    v.extend(SLOT_SCHEMES.iter().filter_map(|&s| solana_scheme_id(s)).map(|id| (id, 1u8)));
     v
 }
 
@@ -78,6 +95,8 @@ pub enum RegistryError {
     KeyCount { expected: usize, got: usize },
     /// A public key has the wrong length for its scheme.
     KeyLength { index: usize, expected: usize, got: usize },
+    /// A key filed as Falcon round-3 is not in that format.
+    NotFalconRound3 { index: usize },
     /// The Clawd registry has no id for this Solana scheme id yet.
     NotInClawdRegistry(u16),
 }
@@ -153,6 +172,9 @@ pub fn root(wallet: &[u8; 32], entries: &[(u16, u8)], public_keys: &[&[u8]]) -> 
             if public_keys[i].len() != expected {
                 return Err(RegistryError::KeyLength { index: i, expected, got: public_keys[i].len() });
             }
+            if id == FN_DSA_R3_512 && !is_falcon512_round3_key(public_keys[i]) {
+                return Err(RegistryError::NotFalconRound3 { index: i });
+            }
             layer.push(leaf(id, k, public_keys[i]));
             i += 1;
         }
@@ -164,11 +186,16 @@ pub fn root(wallet: &[u8; 32], entries: &[(u16, u8)], public_keys: &[&[u8]]) -> 
     Ok(tagged(ROOT_TAG, &[wallet, &encode_key_set(entries), &layer[0]]))
 }
 
-/// The root of a bunker: ML-DSA-44 key plus the three slot keys (in
-/// [`SLOT_SCHEMES`] order), bound to `wallet`.
+/// The root of a bunker: ML-DSA-44 key plus the slot keys the protocol can name,
+/// bound to `wallet`. `slot_pks` is all three slots in [`SLOT_SCHEMES`] order; the
+/// FN-DSA key is not committed (see the module docs).
 pub fn bunker_root(wallet: &[u8; 32], ml_dsa_44_pk: &[u8], slot_pks: [&[u8]; 3]) -> Result<[u8; 32], RegistryError> {
-    let [a, b, c] = slot_pks;
-    root(wallet, &bunker_key_set(), &[ml_dsa_44_pk, a, b, c])
+    root(wallet, &bunker_key_set(), &committed_keys(ml_dsa_44_pk, slot_pks))
+}
+
+fn committed_keys<'a>(ml_dsa_44_pk: &'a [u8], slot_pks: [&'a [u8]; 3]) -> Vec<&'a [u8]> {
+    let slots = SLOT_SCHEMES.iter().zip(slot_pks).filter(|(s, _)| solana_scheme_id(**s).is_some());
+    core::iter::once(ml_dsa_44_pk).chain(slots.map(|(_, pk)| pk)).collect()
 }
 
 /// The Clawd registry scheme list for a key set (one id per scheme,
@@ -178,7 +205,6 @@ pub fn clawd_registry_schemes(entries: &[(u16, u8)]) -> Result<Vec<u16>, Registr
         .iter()
         .map(|&(id, _)| match id {
             ML_DSA_44 => Ok(0x0020),
-            FN_DSA_R3_512 => Ok(0x0001),
             SLH_DSA_SHA2_128S => Ok(0x0010),
             0x0302 => Ok(0x0011),
             other => Err(RegistryError::NotInClawdRegistry(other)),
@@ -263,7 +289,7 @@ pub fn key_file_json(
     let r = bunker_root(wallet, ml_dsa_44_pk, slot_pks)?;
     let set = bunker_key_set();
     let key_set_text = set.iter().map(|(id, n)| format!("{id:#06x}={n}")).collect::<Vec<_>>().join(",");
-    let pks = [ml_dsa_44_pk, slot_pks[0], slot_pks[1], slot_pks[2]];
+    let pks = committed_keys(ml_dsa_44_pk, slot_pks);
     let keys = set
         .iter()
         .zip(pks)
@@ -297,8 +323,8 @@ mod tests {
 
     #[test]
     fn bunker_key_set_is_canonical() {
-        assert_eq!(bunker_key_set(), alloc::vec![(0x0101, 1), (0x0102, 1), (0x0201, 1), (0x0301, 1)]);
-        assert_eq!(encode_key_set(&bunker_key_set()), [4, 1, 1, 1, 2, 1, 1, 1, 2, 1, 1, 3, 1]);
+        assert_eq!(bunker_key_set(), alloc::vec![(0x0101, 1), (0x0102, 1), (0x0301, 1)]);
+        assert_eq!(encode_key_set(&bunker_key_set()), [3, 1, 1, 1, 2, 1, 1, 1, 3, 1]);
         assert!(check_key_set(&bunker_key_set()).is_ok());
     }
 
@@ -306,8 +332,13 @@ mod tests {
     fn clawd_registry_cannot_name_ml_dsa_65_yet() {
         assert_eq!(clawd_registry_schemes(&bunker_key_set()), Err(RegistryError::NotInClawdRegistry(0x0102)));
         assert_eq!(
-            clawd_registry_schemes(&[(0x0101, 1), (0x0201, 1), (0x0301, 1)]),
-            Ok(alloc::vec![0x0001, 0x0010, 0x0020])
+            clawd_registry_schemes(&[(0x0101, 1), (0x0301, 1)]),
+            Ok(alloc::vec![0x0010, 0x0020])
+        );
+        // Clawd 0x0001 is the fn-dsa 0.4.0 format; a round-3 key must not be filed there.
+        assert_eq!(
+            clawd_registry_schemes(&[(0x0101, 1), (0x0201, 1)]),
+            Err(RegistryError::NotInClawdRegistry(0x0201))
         );
     }
 

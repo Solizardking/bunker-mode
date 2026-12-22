@@ -8,7 +8,7 @@ Code: this repository (the `bunker-mode/` workspace of SolanaFork, synced to mai
 
 | Path | What it is |
 | --- | --- |
-| `crates/bunker-pqc` | Scheme-tagged verify for ML-DSA-65, FN-DSA-512 (Falcon) and SLH-DSA-SHA2-128s. Length checks, context binding and error mapping only; all cryptography comes from maintained crates. `no_std`. Feature `signer` adds runtime keygen and signing for tests and tools. |
+| `crates/bunker-pqc` | Scheme-tagged verify for ML-DSA-65, FN-DSA-512 (`fn-dsa` 0.4.0 format) and SLH-DSA-SHA2-128s. Length checks, context binding and error mapping only; all cryptography comes from maintained crates. `no_std`. Feature `signer` adds runtime keygen and signing for tests and tools. |
 | `crates/bunker-core` | Deterministic vault model: policy (3 slots, one scheme each), signed-intent encoding, 3-of-3 quorum check, bunker state machine, timelocked disengage, timelocked recovery, SHA-256 commitments. `no_std`, so the same transition code can later run inside a program or native builtin. 16 behaviour tests. |
 | `crates/bunker-wire` | Shared byte formats, with no dependencies and `no_std`: the signed-intent and policy preimages, the vault program's instruction data and its account layout. Both `bunker-core` and the program use it, so they can't drift apart. |
 | `programs/bunker-vault` | **The on-chain vault program.** It enforces the state machine, timelocks, counter, expiry and hash bindings. It requires M-of-N Ed25519 attesters to co-sign every 3-of-3 approval, and it publishes the full PQC public keys and signatures for each approval in an on-chain receipt. It delegates FN-DSA-512 to the optional pinned verifier by CPI; ML-DSA and SLH-DSA are not verified on chain; see [On-chain vault program](#on-chain-vault-program) and [Trust model](#trust-model). 14 LiteSVM tests. |
@@ -24,7 +24,7 @@ Each primary slot is pinned to a different NIST PQC scheme. Forging a 3-of-3 app
 | Slot | Scheme | Family | Crate | Standard status |
 | --- | --- | --- | --- | --- |
 | 0 | ML-DSA-65 (Dilithium) | Module lattice | RustCrypto `ml-dsa` 0.1.2 | FIPS 204, final |
-| 1 | FN-DSA-512 (Falcon-512) | NTRU lattice | `fn-dsa` 0.4.0 (T. Pornin) | **Draft.** The crate warns that encodings, pre-hashing and domain separation may change in the final standard. Keys made today may not be interoperable with final FN-DSA. |
+| 1 | FN-DSA-512 (`fn-dsa-draft-0.4.0`) | NTRU lattice | `fn-dsa` 0.4.0 (T. Pornin) | **Draft.** The crate warns that encodings, pre-hashing and domain separation may change in the final standard. Keys made today may not be interoperable with final FN-DSA. |
 | 2 | SLH-DSA-SHA2-128s (SPHINCS+) | Stateless hash-based | RustCrypto `slh-dsa` 0.2.0 | FIPS 205, final |
 
 Two of the three are lattice schemes, so the diversity is partial. SLH-DSA is the slot that depends only on hash-function security. Parameter sets were picked to keep sizes down: ML-DSA-65 is category 3, while Falcon-512 and SLH-DSA-128s are category 1. Each slot's scheme is fixed in `SLOT_SCHEMES`. Every approval is signed with context `ZOLANA-BUNKER-MODE-V1`, which is the FIPS 204/205 context string and the FN-DSA domain context.
