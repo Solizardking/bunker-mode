@@ -60,6 +60,8 @@ Design, measurements, layouts, costs, and remaining gaps: [`docs/BUNKER-MODE.md`
 
 See [Bunker Mode V2](docs/BUNKER-V2.md) for the pinned FN-DSA evidence replay and proposed mandatory authorization profile. No runtime changes or release claims are made by this research.
 
+[SHRINCS state and recovery requirements](docs/SHRINCS-STATE-REQUIREMENTS.md) records what a stateful hash-based signer would need before it could be considered here. The scheme is disabled, and the three-slot policy is unchanged.
+
 ## Build, test, run
 
 ```sh
