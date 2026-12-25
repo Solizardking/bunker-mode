@@ -1,0 +1,76 @@
+{
+ "crust_commit": "70cb54b6d86a9ab56465de844a9b5a422a8e7ef7",
+ "keys": {
+  "owner": "0356f676740683be118856fb6379d9a537a927699c18dbcba365c6063e6dae074b",
+  "backup": "03a8cfa0f4901a8cb00c5c8eaac254ba5e3a976062e724cee3d61b5f0851ce9afc"
+ },
+ "bitcoin_core": "/Satoshi:32.1.0/",
+ "bitcoin_core_vault_address": "bcrt1q9gdfhv64ag5np9p2qvqlhx059aylr5qa79cf9ccv02xvnde9f7pqyne3vw",
+ "cases": [
+  {
+   "wait_blocks": 144,
+   "witness_script": "63210356f676740683be118856fb6379d9a537a927699c18dbcba365c6063e6dae074bac67029000b2752103a8cfa0f4901a8cb00c5c8eaac254ba5e3a976062e724cee3d61b5f0851ce9afcac68",
+   "address": "bcrt1q9gdfhv64ag5np9p2qvqlhx059aylr5qa79cf9ccv02xvnde9f7pqyne3vw"
+  },
+  {
+   "wait_blocks": 1,
+   "witness_script": "63210356f676740683be118856fb6379d9a537a927699c18dbcba365c6063e6dae074bac6751b2752103a8cfa0f4901a8cb00c5c8eaac254ba5e3a976062e724cee3d61b5f0851ce9afcac68",
+   "address": "bcrt1q02wn2f6rjkc6xkm3t8slgpgjl7k6ghpxwqjwdtyx47dch3l5nvksugg8zg"
+  },
+  {
+   "wait_blocks": 2,
+   "witness_script": "63210356f676740683be118856fb6379d9a537a927699c18dbcba365c6063e6dae074bac6752b2752103a8cfa0f4901a8cb00c5c8eaac254ba5e3a976062e724cee3d61b5f0851ce9afcac68",
+   "address": "bcrt1qn7emzpjmfx7pggpf3ahvnj3qpjq3g7zutm7wczst9k05xtjs8h6sxnaqhg"
+  },
+  {
+   "wait_blocks": 16,
+   "witness_script": "63210356f676740683be118856fb6379d9a537a927699c18dbcba365c6063e6dae074bac6760b2752103a8cfa0f4901a8cb00c5c8eaac254ba5e3a976062e724cee3d61b5f0851ce9afcac68",
+   "address": "bcrt1qphlqvzlh4lwg0hmln3y6mf3gz2fvu8xdrp3sjqv6cy6ef7egny7qjel8pu"
+  },
+  {
+   "wait_blocks": 17,
+   "witness_script": "63210356f676740683be118856fb6379d9a537a927699c18dbcba365c6063e6dae074bac670111b2752103a8cfa0f4901a8cb00c5c8eaac254ba5e3a976062e724cee3d61b5f0851ce9afcac68",
+   "address": "bcrt1qx6hx29q4t6hdytrcrdpr2z2nxxlwnx2duaa5ufjecjg752xcrf8sscj0t2"
+  },
+  {
+   "wait_blocks": 127,
+   "witness_script": "63210356f676740683be118856fb6379d9a537a927699c18dbcba365c6063e6dae074bac67017fb2752103a8cfa0f4901a8cb00c5c8eaac254ba5e3a976062e724cee3d61b5f0851ce9afcac68",
+   "address": "bcrt1qw6myllfxye78jueftff6584gl0nyyruf3l5uk7emd8vnt860dshsdwmgd9"
+  },
+  {
+   "wait_blocks": 128,
+   "witness_script": "63210356f676740683be118856fb6379d9a537a927699c18dbcba365c6063e6dae074bac67028000b2752103a8cfa0f4901a8cb00c5c8eaac254ba5e3a976062e724cee3d61b5f0851ce9afcac68",
+   "address": "bcrt1q0uxdrhcelq6v2dnm3cqtrjvpuarj34d6tkrl9n2segff5cjec2yq74r083"
+  },
+  {
+   "wait_blocks": 255,
+   "witness_script": "63210356f676740683be118856fb6379d9a537a927699c18dbcba365c6063e6dae074bac6702ff00b2752103a8cfa0f4901a8cb00c5c8eaac254ba5e3a976062e724cee3d61b5f0851ce9afcac68",
+   "address": "bcrt1qcf469f3mc7ugs79d7j2czsz6tm0yapeh060kr4egeddv48hh0tys8g2yyy"
+  },
+  {
+   "wait_blocks": 256,
+   "witness_script": "63210356f676740683be118856fb6379d9a537a927699c18dbcba365c6063e6dae074bac67020001b2752103a8cfa0f4901a8cb00c5c8eaac254ba5e3a976062e724cee3d61b5f0851ce9afcac68",
+   "address": "bcrt1qtkvvcfq8l27uhnevkaa442nrjfwx60h9gppu02alxmyrt9n4ljhqczqdy8"
+  },
+  {
+   "wait_blocks": 1000,
+   "witness_script": "63210356f676740683be118856fb6379d9a537a927699c18dbcba365c6063e6dae074bac6702e803b2752103a8cfa0f4901a8cb00c5c8eaac254ba5e3a976062e724cee3d61b5f0851ce9afcac68",
+   "address": "bcrt1q2zdag7c9tahdc9xhpk4enkhc3j7enq9x6vumyqnp97ae9p9963eqe82gcm"
+  },
+  {
+   "wait_blocks": 32767,
+   "witness_script": "63210356f676740683be118856fb6379d9a537a927699c18dbcba365c6063e6dae074bac6702ff7fb2752103a8cfa0f4901a8cb00c5c8eaac254ba5e3a976062e724cee3d61b5f0851ce9afcac68",
+   "address": "bcrt1qsarvnl9lc5zxsujrg05ckmqe5dak859evyeshzjm3ljtjty32a6qs82k74"
+  },
+  {
+   "wait_blocks": 32768,
+   "witness_script": "63210356f676740683be118856fb6379d9a537a927699c18dbcba365c6063e6dae074bac6703008000b2752103a8cfa0f4901a8cb00c5c8eaac254ba5e3a976062e724cee3d61b5f0851ce9afcac68",
+   "address": "bcrt1qf7ukga05j4vxjnz2dasmglaqsntaznq5wcllkgry2rdc7x6e370svwzgfc"
+  },
+  {
+   "wait_blocks": 65535,
+   "witness_script": "63210356f676740683be118856fb6379d9a537a927699c18dbcba365c6063e6dae074bac6703ffff00b2752103a8cfa0f4901a8cb00c5c8eaac254ba5e3a976062e724cee3d61b5f0851ce9afcac68",
+   "address": "bcrt1qa4rmgd9fz02t85ajehms0nc20ykje4zw72x8tcghr3f9z9h9x8mq25q9g3"
+  }
+ ]
+}

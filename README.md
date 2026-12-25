@@ -54,6 +54,7 @@ Design, measurements, layouts, costs, and remaining gaps: [`docs/BUNKER-MODE.md`
 - **`crates/bunker-wire`**: shared byte formats (intent and policy preimages, instructions, vault and receipt layouts).
 - **`programs/bunker-vault`**: on-chain vault. It enforces the state machine, timelocks, counter, expiry and hash bindings. It requires M-of-N Ed25519 attesters to co-sign every 3-of-3 approval, and it publishes the full PQC public keys and signatures in a receipt PDA. It delegates FN-DSA-512 to the optional pinned verifier via CPI; it never verifies ML-DSA or SLH-DSA on chain.
 - **`crates/bunker-wasm`**: the same key derivation, signing and intent encoding as a plain C-ABI WebAssembly module (no imports, no RNG of its own) for browser wallets. The host passes 32-byte slot seeds and fresh randomness in; only public data comes back. `bunker-pqc`'s `seeded` feature holds the deterministic derivation it uses. Used by the Clawd Connect extension's experimental Bunker Mode.
+- **[`crates/bunker-bitcoin`](crates/bunker-bitcoin/README.md)**: checks Crust's proved Bitcoin vault by rebuilding it from public keys. Regtest only, **not post-quantum**, and not linked to the on-chain vault.
 - **`programs/pqc-verify-bench`** and **`crates/bunker-bench`**: SBF and LiteSVM measurements, written to [`MEASUREMENTS.md`](MEASUREMENTS.md). Measurement only; not a vault.
 
 ## V2 research

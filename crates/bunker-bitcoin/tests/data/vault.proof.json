@@ -1,0 +1,57 @@
+{
+  "schema": "crust/bitcoin-policy-proof/v1",
+  "policy": "vault",
+  "network": "regtest",
+  "source_sha256": "5a0d37f6fd3e5d7865954fbb45ba4d45438fa2f625578067c21733723c30359c",
+  "keys": {
+    "owner": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+    "backup": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+  },
+  "witness_script_sha256": "1b8dca770f1a1e090178918f9773c3c29e77a97d25bac3f50530cd4abef26173",
+  "address": "bcrt1qrwxu5ac0rg0qjqtcjx8ewu7rc20802taykav8ag9xrx540hjv9esk2vjx2",
+  "status": "proved",
+  "reason": null,
+  "theorems": [
+    {
+      "name": "compiled",
+      "axioms": [
+        "propext"
+      ]
+    },
+    {
+      "name": "only_these_spends",
+      "axioms": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    {
+      "name": "each_way_works",
+      "axioms": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    {
+      "name": "exactly_these_witnesses",
+      "axioms": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ]
+    }
+  ],
+  "lean": "4.36.0",
+  "theory_sha256": "63bfaa5453f6db090ecb6668fb63b9877b48f314794d3c579d1b19ecbea93224",
+  "generated_lean_sha256": "589d505fc1b4a913d0818154128de9407d66d037f95c09c7b8540c59304e6095",
+  "limits": [
+    "The proof is about a Lean model of the Bitcoin opcodes used here. It trusts that the model matches Bitcoin's consensus rules; tests compare the two.",
+    "Signature checking and SHA-256 are not modelled. 'Signed' means that Bitcoin's own check accepts the signature.",
+    "Signature scope is not part of the abstract signing relation; this proof does not establish what a signature commits to. Historical scope research is recorded in PR #394, not in the pinned executable reference theory.",
+    "The wait relies on BIP 68, and on the transaction using version 2 or later and a matching nSequence.",
+    "It does not cover fees, key storage, wallets, or what a signer agreed to by signing.",
+    "A prototype for test networks. It has not been audited: do not use it with real coins."
+  ]
+}
