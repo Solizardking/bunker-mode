@@ -11,6 +11,7 @@ members = [
     "programs/pqc-verify-bench",
     "crates/bunker-bench",
     "crates/bunker-wasm",
+    "crates/bunker-bitcoin",
 ]
 
 [workspace.package]
